@@ -110,6 +110,25 @@ enum BibliographyExportSource: Sendable {
 }
 
 extension LibraryWindowModel {
+    func backupLibrary(to destination: URL) async {
+        guard canBackUpLibrary, let library = store as? SQLiteLibrary else { return }
+        working = true
+        defer { working = false }
+
+        do {
+            let parent = destination.deletingLastPathComponent()
+            let accessed = parent.startAccessingSecurityScopedResource()
+            defer { if accessed { parent.stopAccessingSecurityScopedResource() } }
+            let missing = try await library.backup(to: destination)
+            var message = "Saved to \(destination.path)."
+            if !missing.isEmpty {
+                let filenames = missing.map(\.originalFilename).sorted().joined(separator: "\n")
+                message += "\n\nAttachment files already missing from the library\n\(filenames)"
+            }
+            notice = WindowNotice(title: "Library Backup Complete", message: message)
+        } catch { report(error) }
+    }
+
     func exportBibliography(_ source: BibliographyExportSource = .library) async {
         guard canExportBibliography, let store else { return }
         working = true
@@ -214,6 +233,10 @@ extension LibraryWindowModel {
         }
     }
 
+    func addReferences(_ referenceIDs: [UUID], to collectionID: UUID) {
+        run { try await $0.addReferences(referenceIDs, to: collectionID) }
+    }
+
     func moveCollection(id: UUID, to parentID: UUID?) async throws {
         try await perform { try await $0.moveCollection(id: id, to: parentID) }
         if let parentID { setExpanded(true, collectionID: parentID) }
@@ -242,11 +265,7 @@ extension LibraryWindowModel {
             return nil
         }
         if let collectionID, referenceIDs.count == items.count {
-            run { store in
-                for referenceID in referenceIDs {
-                    try await store.setMembership(.init(collectionID: collectionID, referenceID: referenceID), isMember: true)
-                }
-            }
+            addReferences(referenceIDs, to: collectionID)
             return true
         }
 

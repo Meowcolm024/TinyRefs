@@ -60,4 +60,6 @@ public protocol CollectionStore: Sendable {
     func deleteCollection(id: UUID) async throws
     /// Sets the membership of an active reference. Repeating the same request is safe.
     func setMembership(_ membership: CollectionMembership, isMember: Bool) async throws
+    /// Adds active references to a collection in one transaction, preserving existing memberships.
+    func addReferences(_ referenceIDs: [UUID], to collectionID: UUID) async throws
 }

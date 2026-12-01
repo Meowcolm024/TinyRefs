@@ -61,6 +61,7 @@ final class LibraryWindowModel {
     var canOpenLibrary: Bool {
         !working && editor == nil && confirmation == nil && bibliographyDocument == nil && filePicker == nil
     }
+    var canBackUpLibrary: Bool { store is SQLiteLibrary && canOpenLibrary }
     var canExportBibliography: Bool { store != nil && !working && bibliographyDocument == nil }
     var selectedCollection: LibraryCollection? {
         guard let id = tableScope.collectionID else { return nil }
@@ -241,7 +242,7 @@ enum WindowError: LocalizedError {
         switch self {
         case .libraryUnavailable: "The library is unavailable."
         case .libraryBusy: "Wait for the current library operation to finish."
-        case .invalidLibraryName: "Enter a valid folder name for the new library."
+        case .invalidLibraryName: "Enter a valid folder name."
         case .duplicateField(let name): "The field '\(name)' appears more than once."
         case .incompleteField: "Enter a name and a BibLaTeX expression for each field."
         case .expectedSingleReference: "Enter one BibTeX entry to create a reference."

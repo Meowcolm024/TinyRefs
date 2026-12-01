@@ -364,6 +364,9 @@ struct LibraryCommands: Commands {
                 .disabled(model?.canOpenLibrary == false)
             Button("Open Library in New Window…") { chooseLibrary(inNewWindow: true) }
                 .keyboardShortcut("o", modifiers: [.command, .shift])
+            Divider()
+            Button("Back Up Library…", action: backupLibrary)
+                .disabled(model?.canBackUpLibrary != true)
         }
         CommandGroup(after: .importExport) {
             Button("Import…") {
@@ -427,32 +430,10 @@ struct LibraryCommands: Commands {
     }
 
     private func createLibrary() {
-        let panel = NSOpenPanel()
-        panel.title = "New Library"
-        panel.message = "Choose where to create the new library folder."
-        panel.prompt = "Create"
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.canCreateDirectories = true
-        panel.directoryURL = model?.libraryDirectory?.deletingLastPathComponent()
-
-        let label = NSTextField(labelWithString: "Library Name")
-        let nameField = NSTextField(string: "Untitled Library")
-        nameField.setAccessibilityLabel("Library Name")
-        nameField.widthAnchor.constraint(greaterThanOrEqualToConstant: 240).isActive = true
-        let accessory = NSStackView(views: [label, nameField])
-        accessory.edgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 8, right: 12)
-        panel.accessoryView = accessory
-        panel.isAccessoryViewDisclosed = true
-        guard panel.runModal() == .OK, let parent = panel.url else { return }
-
-        let name = nameField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty, name != ".", name != "..",
-              name.rangeOfCharacter(from: CharacterSet(charactersIn: "/:\0")) == nil else {
-            NSAlert(error: WindowError.invalidLibraryName).runModal()
-            return
-        }
-        let directory = parent.appendingPathComponent(name, isDirectory: true)
+        guard let directory = chooseNewFolder(
+            title: "New Library", message: "Choose where to create the new library folder.",
+            prompt: "Create", nameLabel: "Library Name", defaultName: "Untitled Library"
+        ) else { return }
         Task {
             do {
                 _ = try await Task.detached { try SQLiteLibrary.create(at: directory) }.value
@@ -461,5 +442,46 @@ struct LibraryCommands: Commands {
                 NSAlert(error: error).runModal()
             }
         }
+    }
+
+    private func backupLibrary() {
+        guard let model, model.canBackUpLibrary else { return }
+        let libraryName = model.libraryDirectory?.lastPathComponent ?? "TinyRefs"
+        guard let directory = chooseNewFolder(
+            title: "Back Up Library", message: "Choose where to save a copy of this library and its attachments.",
+            prompt: "Back Up", nameLabel: "Backup Name", defaultName: "\(libraryName) Backup"
+        ) else { return }
+        Task { await model.backupLibrary(to: directory) }
+    }
+
+    private func chooseNewFolder(
+        title: String, message: String, prompt: String, nameLabel: String, defaultName: String
+    ) -> URL? {
+        let panel = NSOpenPanel()
+        panel.title = title
+        panel.message = message
+        panel.prompt = prompt
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.directoryURL = model?.libraryDirectory?.deletingLastPathComponent()
+
+        let label = NSTextField(labelWithString: nameLabel)
+        let nameField = NSTextField(string: defaultName)
+        nameField.setAccessibilityLabel(nameLabel)
+        nameField.widthAnchor.constraint(greaterThanOrEqualToConstant: 240).isActive = true
+        let accessory = NSStackView(views: [label, nameField])
+        accessory.edgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 8, right: 12)
+        panel.accessoryView = accessory
+        panel.isAccessoryViewDisclosed = true
+        guard panel.runModal() == .OK, let parent = panel.url else { return nil }
+
+        let name = nameField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name != ".", name != "..",
+              name.rangeOfCharacter(from: CharacterSet(charactersIn: "/:\0")) == nil else {
+            NSAlert(error: WindowError.invalidLibraryName).runModal()
+            return nil
+        }
+        return parent.appendingPathComponent(name, isDirectory: true)
     }
 }

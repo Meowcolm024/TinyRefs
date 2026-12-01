@@ -118,6 +118,12 @@ struct ReferenceTable: View {
                 if references.count == 1, let reference = references.first {
                     Divider()
                     ReferenceMenu(model: model, reference: reference, scope: model.tableScope)
+                } else if references.allSatisfy({ $0.trashedAt == nil }) {
+                    AddToCollectionMenu(
+                        model: model, referenceIDs: references.map(\.id),
+                        existingIDs: Set([model.tableScope.collectionID].compactMap { $0 })
+                    )
+                    .labelStyle(.titleOnly)
                 }
             }
         } primaryAction: { ids in
@@ -324,7 +330,7 @@ struct ReferenceMenu: View {
         if reference.trashedAt == nil {
             Button("Edit Reference…") { model.editor = .editReference(reference) }.disabled(model.working)
             Button("Add Attachment…") { model.filePicker = .attach(reference.id) }.disabled(model.working)
-            AddToCollectionMenu(model: model, referenceID: reference.id, existingIDs: existingCollectionIDs)
+            AddToCollectionMenu(model: model, referenceIDs: [reference.id], existingIDs: existingCollectionIDs)
                 .labelStyle(.titleOnly)
             if let collectionID = scope.collectionID {
                 Button("Remove from Collection") { model.setMembership(reference.id, in: collectionID, isMember: false) }
@@ -350,14 +356,14 @@ struct ReferenceMenu: View {
 
 struct AddToCollectionMenu: View {
     let model: LibraryWindowModel
-    let referenceID: UUID
+    let referenceIDs: [UUID]
     let existingIDs: Set<UUID>
 
     var body: some View {
         let destinations = model.collections.filter { !existingIDs.contains($0.id) }
         Menu {
             ForEach(destinations) { collection in
-                Button(collection.name) { model.setMembership(referenceID, in: collection.id, isMember: true) }
+                Button(collection.name) { model.addReferences(referenceIDs, to: collection.id) }
             }
         } label: {
             Label("Add to Collection", systemImage: "plus")

@@ -9,7 +9,7 @@ public struct SQLiteLibrary: ReferenceStore, CollectionStore, AttachmentStore {
     public let databaseURL: URL
     let database: DatabaseQueue
     let files: LibraryFiles
-    private static let databaseFilename = "library.sqlite"
+    static let databaseFilename = "library.sqlite"
     private static let initialMigration = "createLibrary"
     static let containsText = DatabaseFunction("tinyrefs_contains_text", argumentCount: 2, pure: true) { values in
         guard let text = String.fromDatabaseValue(values[0]),

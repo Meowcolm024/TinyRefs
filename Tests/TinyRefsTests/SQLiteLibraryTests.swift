@@ -336,6 +336,29 @@ import Testing
     }
 }
 
+@Test func addingReferencesToACollectionIsAtomicAndPreservesExistingMemberships() async throws {
+    try await withTemporaryLibrary { library, _ in
+        let first = try await library.createReference(.init(citationKey: "First", entryType: "article"))
+        let second = try await library.createReference(.init(citationKey: "Second", entryType: "article"))
+        let source = try await library.createCollection(named: "Source")
+        let destination = try await library.createCollection(named: "Destination")
+        let original = CollectionMembership(collectionID: source.id, referenceID: first.id)
+        try await library.setMembership(original, isMember: true)
+
+        try await library.moveReferenceToTrash(id: second.id)
+        await #expect(throws: LibraryError.referenceInTrash(second.id)) {
+            try await library.addReferences([first.id, second.id], to: destination.id)
+        }
+        #expect(try await library.memberships(for: first.id) == [original])
+
+        try await library.restoreReference(id: second.id)
+        try await library.addReferences([first.id], to: destination.id)
+        try await library.addReferences([first.id, second.id], to: destination.id)
+        #expect(try await library.references(in: .collection(destination.id)) == [first, second])
+        #expect(try await library.references(in: .collection(source.id)) == [first])
+    }
+}
+
 @Test func nestedCollectionsPreserveCaseSensitiveNamesAndRejectCycles() async throws {
     try await withTemporaryLibrary { library, _ in
         let root = try await library.createCollection(named: "Gödel")

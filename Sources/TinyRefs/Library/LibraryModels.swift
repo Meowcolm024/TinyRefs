@@ -106,6 +106,8 @@ public enum ReferenceScope: Hashable, Sendable {
 public enum LibraryError: LocalizedError, Equatable, Sendable {
     case invalidLibraryLocation(URL)
     case libraryLocationExists(URL)
+    case backupInsideLibrary
+    case backupCleanupFailed(URL, String, String)
     case referenceNotFound(UUID)
     case referenceInTrash(UUID)
     case referenceNotInTrash(UUID)
@@ -131,6 +133,10 @@ public enum LibraryError: LocalizedError, Equatable, Sendable {
             "Couldn’t find a TinyRefs library at ‘\(location.path)’. Choose a library folder or its library.sqlite file."
         case .libraryLocationExists(let location):
             "‘\(location.lastPathComponent)’ already exists in the chosen folder. Choose a different library name or location."
+        case .backupInsideLibrary:
+            "Choose a location outside the library folder for its backup."
+        case .backupCleanupFailed(let folder, let backupError, let cleanupError):
+            "The backup failed. \(backupError) The temporary folder at ‘\(folder.path)’ could not be removed. \(cleanupError)"
         case .referenceNotFound(let id):
             "Reference \(id.databaseKey) was not found."
         case .referenceInTrash(let id):

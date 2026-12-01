@@ -84,6 +84,14 @@ Each attachment belongs to one reference, and a reference can have any number of
 
 When adding a file, stage the copy inside the library, move it to its final path, and then commit the attachment row. When removing an attachment, commit the database deletion before removing its managed copy. Serialize attachment writes, trash actions, and recovery across processes with an exclusive macOS file lock. On reopening an existing library, remove abandoned staging files and unreferenced attachment directories in the managed layout. Keep records for missing files so callers can report them.
 
+### Library backup
+
+**File → Back Up Library…** saves a new library folder containing a SQLite snapshot and copies of its available managed attachments. The snapshot includes collections, memberships, and references in Trash. The backup holds the library file lock while taking the snapshot and copying attachments. TinyRefs reports any attachment files already missing from the source.
+
+Choose an unused folder name outside the source library. TinyRefs publishes the folder after the database and attachment copies finish. **File → Open Library…** can open the backup as a separate library.
+
+TODO — Add a restore workflow that can overwrite an existing library or merge a backup into it.
+
 ### Moving an entry to macOS Trash
 
 When the user chooses **Move to macOS Trash** for an entry in the library Trash, stage one recovery folder named `TinyRefs-<reference-uuid>`. Use the shared exporter to write the entry and all its fields to `reference.bib`. Copy each available managed file into `attachments/<attachment-uuid>/` under its original basename. Report attachments that were already missing.

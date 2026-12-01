@@ -12,6 +12,8 @@ and PDF attachments. It includes a command-line tool and is a work in progress.
 - Import `.bib` files and export selected references, collections, or full libraries.
 - Attach files, preview them with Quick Look, and open PDFs in Preview.
 - Work with multiple local libraries from the app or the `tinyrefs` CLI.
+- Create a standalone copy of the current library with **File → Back Up Library…**.
+  Open the backup folder with **File → Open Library…**.
 
 ## How it works
 

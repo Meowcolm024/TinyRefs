@@ -228,7 +228,7 @@ struct ReferenceInspector: View {
                 Spacer()
                 if details.reference.trashedAt == nil {
                     AddToCollectionMenu(
-                        model: model, referenceID: details.reference.id, existingIDs: details.collectionIDs
+                        model: model, referenceIDs: [details.reference.id], existingIDs: details.collectionIDs
                     )
                     .labelStyle(.iconOnly)
                     .menuStyle(.borderlessButton)
