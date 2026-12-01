@@ -71,6 +71,11 @@ final class LibraryWindowModel {
     var tableQuery: Query { Query(scope: tableScope, search: tableSearch, revision: revision) }
     var detailsRequest: DetailsRequest { DetailsRequest(id: inspectedReferenceID, revision: revision) }
     var selectedReference: BibliographicReference? { selectedRow?.reference }
+    var selectedReferences: [BibliographicReference] {
+        guard !tableSelection.isEmpty else { return [] }
+        if let selectedReference { return [selectedReference] }
+        return tableRows.filter { tableSelection.contains($0.id) }.sorted(using: tableSort).map(\.reference)
+    }
     var selectedRow: ReferenceRow? {
         guard let id = inspectedReferenceID else { return nil }
         if let details, details.row.id == id { return details.row }
@@ -237,6 +242,7 @@ struct WindowNotice {
 enum WindowError: LocalizedError {
     case libraryUnavailable, libraryBusy, invalidLibraryName
     case duplicateField(String), incompleteField, expectedSingleReference, noAvailablePDF, cannotOpen(String)
+    case cannotCopyBibliography
 
     var errorDescription: String? {
         switch self {
@@ -248,6 +254,7 @@ enum WindowError: LocalizedError {
         case .expectedSingleReference: "Enter one BibTeX entry to create a reference."
         case .noAvailablePDF: "The reference has no available PDF."
         case .cannotOpen(let name): "macOS could not open '\(name)'."
+        case .cannotCopyBibliography: "macOS could not copy the bibliography to the clipboard."
         }
     }
 }

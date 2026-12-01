@@ -243,12 +243,12 @@ struct ReferenceInspector: View {
                     Label(collection.name, systemImage: "folder")
                     Spacer()
                     if details.reference.trashedAt == nil {
-                        Button("Remove from \(collection.name)", systemImage: "minus.circle") {
-                            model.setMembership(details.reference.id, in: collection.id, isMember: false)
+                        Button("Remove from \(collection.name)…", systemImage: "minus.circle") {
+                            model.requestConfirmation(.removeReferences([details.reference], from: collection))
                         }
                         .labelStyle(.iconOnly)
                         .buttonStyle(.borderless)
-                        .help("Remove from Collection")
+                        .help("Remove from Collection…")
                         .disabled(model.working)
                     }
                 }

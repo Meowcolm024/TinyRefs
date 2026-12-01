@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 import TinyRefs
@@ -371,7 +372,11 @@ func creatingFromBibTeXRequiresExactlyOneEntry(source: String) async throws {
         try await waitForRevision(1, in: model)
         #expect(try await library.references(in: .collection(destination.id)) == [first, second])
 
-        model.setMembership(first.id, in: destination.id, isMember: false)
+        try #require(model.requestConfirmation(.removeReferences([first], from: destination)))
+        let removal = try #require(model.confirmation)
+        #expect(removal.detail.contains("Reading"))
+        #expect(try await library.references(in: .collection(destination.id)) == [first, second])
+        model.confirm(removal)
         try await waitForRevision(2, in: model)
         #expect(try await library.references(in: .collection(destination.id)) == [second])
     }
@@ -488,13 +493,80 @@ func creatingFromBibTeXRequiresExactlyOneEntry(source: String) async throws {
     }
 }
 
+@Test func deletingSelectedReferencesWaitsForConfirmationAndPreservesOtherMemberships() async throws {
+    try await withTemporaryLibrary { @MainActor library, _ in
+        let first = try await library.createReference(.init(citationKey: "First", entryType: "book"))
+        let second = try await library.createReference(.init(citationKey: "Second", entryType: "book"))
+        let source = try await library.createCollection(named: "Source")
+        let other = try await library.createCollection(named: "Other")
+        let ids = [first.id, second.id]
+        try await library.addReferences(ids, to: source.id)
+        try await library.addReferences(ids, to: other.id)
+        let model = LibraryWindowModel(store: library)
+
+        await model.loadCollections()
+        await model.loadTable(model.tableQuery)
+        model.tableSelection = Set(ids)
+        #expect(!model.requestDeletionOfSelectedReferences(moveToTrash: false))
+
+        model.selectScope(.collection(source.id))
+        await model.loadTable(model.tableQuery)
+        model.tableSelection = Set(ids)
+        try #require(model.requestDeletionOfSelectedReferences(moveToTrash: false))
+        #expect(model.confirmation?.title == "Remove from Collection?")
+        #expect(!model.requestDeletionOfSelectedReferences(moveToTrash: true))
+        model.confirmation = nil
+        #expect(try await library.references(in: .collection(source.id)) == [first, second])
+        #expect(model.tableSelection == Set(ids))
+
+        try #require(model.requestDeletionOfSelectedReferences(moveToTrash: false))
+        let removal = try #require(model.confirmation)
+        model.tableSelection = [second.id]
+        model.confirm(removal)
+        model.confirmation = nil
+        try await waitForRevision(1, in: model)
+        #expect(model.tableSelection.isEmpty)
+        #expect(try await library.references(in: .collection(source.id)).isEmpty)
+        #expect(try await library.references(in: .collection(other.id)) == [first, second])
+        #expect(try await library.references(in: .trash).isEmpty)
+
+        model.selectScope(.collection(other.id))
+        await model.loadTable(model.tableQuery)
+        model.tableSelection = Set(ids)
+        try #require(model.requestDeletionOfSelectedReferences(moveToTrash: true))
+        #expect(model.confirmation?.title == "Move to Trash?")
+        model.confirmation = nil
+        #expect(try await library.references(in: .trash).isEmpty)
+        #expect(model.tableSelection == Set(ids))
+
+        try #require(model.requestDeletionOfSelectedReferences(moveToTrash: true))
+        model.confirm(try #require(model.confirmation))
+        model.confirmation = nil
+        try await waitForRevision(2, in: model)
+        #expect(model.tableSelection.isEmpty)
+        #expect(try await library.references(in: .trash).map(\.id) == ids)
+        #expect(try await library.memberships(for: first.id).map(\.collectionID) == [other.id])
+
+        model.selectScope(.trash)
+        await model.loadTable(model.tableQuery)
+        model.tableSelection = Set(ids)
+        #expect(!model.requestDeletionOfSelectedReferences(moveToTrash: false))
+        #expect(!model.requestDeletionOfSelectedReferences(moveToTrash: true))
+    }
+}
+
 @Test func trashingAndRestoringAReferenceClearsOnlyItsSelection() async throws {
     try await withTemporaryLibrary { @MainActor library, directory in
         let reference = try await library.createReference(.init(citationKey: "Example", entryType: "book"))
         let other = try await library.createReference(.init(citationKey: "Other", entryType: "book"))
         let model = LibraryWindowModel(store: library)
         model.tableSelection = [reference.id, other.id]
-        model.trash(reference)
+        try #require(model.requestConfirmation(.trashReferences([reference])))
+        let moveToTrash = try #require(model.confirmation)
+        #expect(moveToTrash.detail.contains("“Example”"))
+        #expect(try await library.references(in: .trash).isEmpty)
+        model.confirm(moveToTrash)
+        model.confirmation = nil
         try await waitForRevision(1, in: model)
         #expect(model.tableSelection == [other.id])
         let trashed = try #require(try await library.reference(id: reference.id))
@@ -611,6 +683,32 @@ func newReferenceAppearsSelectedInUnfiledItems(fromBibTeX: Bool) async throws {
 
         model.selectScope(.trash)
         #expect(model.tableSelection.isEmpty)
+    }
+}
+
+@Test func copyBibliographyWritesSelectedEntriesInTableOrder() async throws {
+    try await withTemporaryLibrary { @MainActor library, _ in
+        let first = try await library.createReference(.init(
+            citationKey: "First", entryType: "article", fields: ["title": "{Alpha}", "custom": "{{Keep} this}"]
+        ))
+        let second = try await library.createReference(.init(
+            citationKey: "Second", entryType: "book", fields: ["title": "{Zeta}"]
+        ))
+        try await library.createReference(.init(citationKey: "Unselected", entryType: "misc"))
+        let model = LibraryWindowModel(store: library)
+        await model.loadTable(model.tableQuery)
+        model.tableSort[0].order = .reverse
+        model.tableSelection = [first.id, second.id]
+
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        model.copyBibliography(model.selectedReferences, to: pasteboard)
+        let text = try #require(pasteboard.string(forType: .string))
+        #expect(try BibLaTeX.references(from: Data(text.utf8)) == [second.metadata, first.metadata])
+
+        model.tableSelection = []
+        model.copyBibliography(model.selectedReferences, to: pasteboard)
+        #expect(pasteboard.string(forType: .string) == text)
     }
 }
 

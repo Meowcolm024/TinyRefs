@@ -27,6 +27,8 @@ enum LibraryEditor: Identifiable {
 
 enum LibraryConfirmation {
     case deleteCollection(LibraryCollection)
+    case removeReferences([BibliographicReference], from: LibraryCollection)
+    case trashReferences([BibliographicReference])
     case detach(AttachmentRecord)
     case purge(BibliographicReference)
     case openLink(URL)
@@ -39,6 +41,8 @@ enum LibraryConfirmation {
     var title: String {
         switch self {
         case .deleteCollection: "Delete Collection?"
+        case .removeReferences: "Remove from Collection?"
+        case .trashReferences: "Move to Trash?"
         case .detach: "Remove Attachment?"
         case .purge: "Move to macOS Trash?"
         case .openLink: "Open Link?"
@@ -47,6 +51,8 @@ enum LibraryConfirmation {
     var action: String {
         switch self {
         case .deleteCollection: "Delete Collection"
+        case .removeReferences: "Remove from Collection"
+        case .trashReferences: "Move to Trash"
         case .detach: "Remove Attachment"
         case .purge: "Move to macOS Trash"
         case .openLink: "Open Link"
@@ -56,6 +62,10 @@ enum LibraryConfirmation {
         switch self {
         case .deleteCollection(let collection):
             "“\(collection.name)” and its memberships will be removed. Its child collections will move to the top level."
+        case .removeReferences(let references, let collection):
+            "\(Self.subject(of: references)) will be removed from “\(collection.name)” and will stay in your library."
+        case .trashReferences(let references):
+            "\(Self.subject(of: references)) will move to the library Trash. You can restore the selection from Trash."
         case .detach(let attachment):
             "The managed copy of “\(attachment.originalFilename)” will be removed."
         case .purge(let reference):
@@ -63,6 +73,13 @@ enum LibraryConfirmation {
         case .openLink(let url):
             url.absoluteString
         }
+    }
+
+    private static func subject(of references: [BibliographicReference]) -> String {
+        if references.count == 1, let reference = references.first {
+            return "“\(reference.metadata.citationKey)”"
+        }
+        return "\(references.count) references"
     }
 }
 
@@ -189,11 +206,22 @@ extension LibraryWindowModel {
         _ = try await perform { try await $0.updateReference(id: original.id, changes: changes) }
     }
 
-    func trash(_ reference: BibliographicReference) {
-        run { [self] store in
-            try await store.moveReferenceToTrash(id: reference.id)
-            clearSelection(for: reference.id)
+    func requestDeletionOfSelectedReferences(moveToTrash: Bool) -> Bool {
+        guard tableScope != .trash else { return false }
+        let references = selectedReferences
+        guard !references.isEmpty else { return false }
+        if moveToTrash {
+            return requestConfirmation(.trashReferences(references))
         }
+        guard let collection = selectedCollection else { return false }
+        return requestConfirmation(.removeReferences(references, from: collection))
+    }
+
+    @discardableResult
+    func requestConfirmation(_ choice: LibraryConfirmation) -> Bool {
+        guard !working, confirmation == nil else { return false }
+        confirmation = choice
+        return true
     }
 
     func restore(_ reference: BibliographicReference) {
@@ -207,6 +235,18 @@ extension LibraryWindowModel {
         switch confirmation {
         case .deleteCollection(let collection):
             run { try await $0.deleteCollection(id: collection.id) }
+        case .removeReferences(let references, let collection):
+            let ids = references.map(\.id)
+            run { [self] store in
+                try await store.removeReferences(ids, from: collection.id)
+                if tableScope == .collection(collection.id) { tableSelection.subtract(ids) }
+            }
+        case .trashReferences(let references):
+            let ids = references.map(\.id)
+            run { [self] store in
+                try await store.moveReferencesToTrash(ids: ids)
+                tableSelection.subtract(ids)
+            }
         case .detach(let attachment):
             run { try await $0.detachAttachment(id: attachment.id) }
         case .purge(let reference):
@@ -222,14 +262,6 @@ extension LibraryWindowModel {
             }
         case .openLink(let url):
             if !NSWorkspace.shared.open(url) { report(WindowError.cannotOpen(url.absoluteString)) }
-        }
-    }
-
-    func setMembership(_ referenceID: UUID, in collectionID: UUID, isMember: Bool) {
-        run { store in
-            try await store.setMembership(
-                CollectionMembership(collectionID: collectionID, referenceID: referenceID), isMember: isMember
-            )
         }
     }
 
@@ -368,6 +400,15 @@ extension LibraryWindowModel {
     func copyCitationKey(_ reference: BibliographicReference) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(reference.metadata.citationKey, forType: .string)
+    }
+
+    func copyBibliography(_ references: [BibliographicReference], to pasteboard: NSPasteboard = .general) {
+        guard !references.isEmpty else { return }
+        do {
+            let text = try BibLaTeX.serialize(references.map(\.metadata))
+            pasteboard.clearContents()
+            guard pasteboard.setString(text, forType: .string) else { throw WindowError.cannotCopyBibliography }
+        } catch { report(error) }
     }
 
     private func clearSelection(for id: UUID) {

@@ -352,34 +352,36 @@ struct LibraryCommands: Commands {
 
     var body: some Commands {
         CommandGroup(after: .newItem) {
-            Button("New Reference…") { model?.editor = .newReference }
+            Button("New Reference…", systemImage: "plus") { model?.editor = .newReference }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
                 .disabled(model == nil || model?.working == true)
-            Button("New Collection…") { model?.editor = .newCollection(model?.tableScope.collectionID) }
-                .disabled(model == nil || model?.working == true)
-            Button("New Library…", action: createLibrary)
+            Button("New Collection…", systemImage: "folder.badge.plus") {
+                model?.editor = .newCollection(model?.tableScope.collectionID)
+            }
+            .disabled(model == nil || model?.working == true)
+            Button("New Library…", systemImage: "books.vertical", action: createLibrary)
             Divider()
-            Button("Open Library…") { chooseLibrary(inNewWindow: false) }
+            Button("Open Library…", systemImage: "folder") { chooseLibrary(inNewWindow: false) }
                 .keyboardShortcut("o", modifiers: .command)
                 .disabled(model?.canOpenLibrary == false)
-            Button("Open Library in New Window…") { chooseLibrary(inNewWindow: true) }
+            Button("Open Library in New Window…", systemImage: "macwindow") { chooseLibrary(inNewWindow: true) }
                 .keyboardShortcut("o", modifiers: [.command, .shift])
             Divider()
-            Button("Back Up Library…", action: backupLibrary)
+            Button("Back Up Library…", systemImage: "externaldrive", action: backupLibrary)
                 .disabled(model?.canBackUpLibrary != true)
         }
         CommandGroup(after: .importExport) {
-            Button("Import…") {
+            Button("Import…", systemImage: "square.and.arrow.down") {
                 if let model { model.filePicker = .importBibliography(model.tableScope) }
             }
             .keyboardShortcut("i", modifiers: .command)
             .disabled(model?.tableScope.allowsImport != true || model?.working == true)
-            Button("Export Full Library as BibTeX…") {
+            Button("Export Full Library as BibTeX…", systemImage: "square.and.arrow.up") {
                 if let model { Task { await model.exportBibliography() } }
             }
             .disabled(model?.canExportBibliography != true)
             let collection = model?.selectedCollection
-            Button("Export Collection as BibTeX…") {
+            Button("Export Collection as BibTeX…", systemImage: "square.and.arrow.up") {
                 if let model, let collection {
                     Task { await model.exportBibliography(.collection(collection)) }
                 }
@@ -408,6 +410,10 @@ struct LibraryCommands: Commands {
             }
             .keyboardShortcut("c", modifiers: [.command, .option])
             .disabled(model?.selectedReference == nil)
+            let references = model?.selectedReferences ?? []
+            Button("Copy Bibliography") { model?.copyBibliography(references) }
+                .keyboardShortcut("b", modifiers: [.command, .option])
+                .disabled(references.isEmpty)
         }
     }
 

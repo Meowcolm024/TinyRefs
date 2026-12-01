@@ -22,6 +22,7 @@ public protocol ReferenceStore: ReferenceReader {
     @discardableResult
     func updateReference(id: UUID, changes: ReferenceChanges) async throws -> BibliographicReference
     func moveReferenceToTrash(id: UUID) async throws
+    func moveReferencesToTrash(ids: [UUID]) async throws
     func restoreReference(id: UUID) async throws
     func purgeReference(id: UUID) async throws -> PurgedReference
 }
@@ -62,4 +63,6 @@ public protocol CollectionStore: Sendable {
     func setMembership(_ membership: CollectionMembership, isMember: Bool) async throws
     /// Adds active references to a collection in one transaction, preserving existing memberships.
     func addReferences(_ referenceIDs: [UUID], to collectionID: UUID) async throws
+    /// Removes active references from one collection in a transaction.
+    func removeReferences(_ referenceIDs: [UUID], from collectionID: UUID) async throws
 }

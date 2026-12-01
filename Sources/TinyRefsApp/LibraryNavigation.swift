@@ -118,12 +118,16 @@ struct ReferenceTable: View {
                 if references.count == 1, let reference = references.first {
                     Divider()
                     ReferenceMenu(model: model, reference: reference, scope: model.tableScope)
-                } else if references.allSatisfy({ $0.trashedAt == nil }) {
-                    AddToCollectionMenu(
-                        model: model, referenceIDs: references.map(\.id),
-                        existingIDs: Set([model.tableScope.collectionID].compactMap { $0 })
-                    )
-                    .labelStyle(.titleOnly)
+                } else {
+                    Button("Copy Bibliography") { model.copyBibliography(references) }
+                    if references.allSatisfy({ $0.trashedAt == nil }) {
+                        AddToCollectionMenu(
+                            model: model, referenceIDs: references.map(\.id),
+                            existingIDs: Set([model.tableScope.collectionID].compactMap { $0 })
+                        )
+                        .labelStyle(.titleOnly)
+                        ReferenceRemovalMenu(model: model, references: references, scope: model.tableScope)
+                    }
                 }
             }
         } primaryAction: { ids in
@@ -157,6 +161,11 @@ struct ReferenceTable: View {
                 quickLookRequest = model.detailsRequest
             }
             return .handled
+        }
+        // AppKit delivers the Mac Delete key as U+007F. SwiftUI's .delete is U+0008.
+        .onKeyPress(keys: ["\u{7F}", .delete, .deleteForward], phases: .down) { press in
+            guard press.modifiers.isEmpty || press.modifiers == .command else { return .ignored }
+            return model.requestDeletionOfSelectedReferences(moveToTrash: press.modifiers == .command) ? .handled : .ignored
         }
         .onChange(of: model.detailsRequest) {
             quickLookRequest = nil
@@ -324,6 +333,7 @@ struct ReferenceMenu: View {
 
     var body: some View {
         Button("Copy Citation Key") { model.copyCitationKey(reference) }
+        Button("Copy Bibliography") { model.copyBibliography([reference]) }
         Button("Open PDF in Preview") { model.openPDFInPreview(for: reference) }
             .disabled(!model.previewableReferences.contains(reference.id))
         Divider()
@@ -332,11 +342,7 @@ struct ReferenceMenu: View {
             Button("Add Attachment…") { model.filePicker = .attach(reference.id) }.disabled(model.working)
             AddToCollectionMenu(model: model, referenceIDs: [reference.id], existingIDs: existingCollectionIDs)
                 .labelStyle(.titleOnly)
-            if let collectionID = scope.collectionID {
-                Button("Remove from Collection") { model.setMembership(reference.id, in: collectionID, isMember: false) }
-                    .disabled(model.working)
-            }
-            Button("Move to Trash", role: .destructive) { model.trash(reference) }.disabled(model.working)
+            ReferenceRemovalMenu(model: model, references: [reference], scope: scope)
         } else {
             Button("Restore") { model.restore(reference) }.disabled(model.working)
             Button("Move to macOS Trash…", role: .destructive) { model.confirmation = .purge(reference) }
@@ -351,6 +357,26 @@ struct ReferenceMenu: View {
         }
         if let collectionID = scope.collectionID { ids.insert(collectionID) }
         return ids
+    }
+}
+
+private struct ReferenceRemovalMenu: View {
+    let model: LibraryWindowModel
+    let references: [BibliographicReference]
+    let scope: ReferenceScope
+
+    var body: some View {
+        if let collectionID = scope.collectionID,
+           let collection = model.collections.first(where: { $0.id == collectionID }) {
+            Button("Remove from Collection…") {
+                model.requestConfirmation(.removeReferences(references, from: collection))
+            }
+            .disabled(model.working)
+        }
+        Button("Move to Trash…", role: .destructive) {
+            model.requestConfirmation(.trashReferences(references))
+        }
+        .disabled(model.working)
     }
 }
 

@@ -68,31 +68,33 @@ extension SQLiteLibrary {
     }
 
     public func setMembership(_ membership: CollectionMembership, isMember: Bool) async throws {
-        if isMember {
-            try await addReferences([membership.referenceID], to: membership.collectionID)
-            return
-        }
-        try await database.write { db in
-            let reference = try Self.requireReference(membership.referenceID, in: db)
-            guard reference.trashedAt == nil else { throw LibraryError.referenceInTrash(reference.id) }
-            _ = try Self.requireCollection(membership.collectionID, in: db)
-
-            try MembershipRow
-                .filter(MembershipRow.CodingKeys.collectionID == membership.collectionID.databaseKey)
-                .filter(MembershipRow.CodingKeys.referenceID == reference.id.databaseKey)
-                .deleteAll(db)
-        }
+        try await setMemberships(for: [membership.referenceID], in: membership.collectionID, isMember: isMember)
     }
 
     public func addReferences(_ referenceIDs: [UUID], to collectionID: UUID) async throws {
+        try await setMemberships(for: referenceIDs, in: collectionID, isMember: true)
+    }
+
+    public func removeReferences(_ referenceIDs: [UUID], from collectionID: UUID) async throws {
+        try await setMemberships(for: referenceIDs, in: collectionID, isMember: false)
+    }
+
+    private func setMemberships(for referenceIDs: [UUID], in collectionID: UUID, isMember: Bool) async throws {
         guard !referenceIDs.isEmpty else { return }
         try await database.write { db in
             _ = try Self.requireCollection(collectionID, in: db)
             for id in referenceIDs {
                 let reference = try Self.requireReference(id, in: db)
                 guard reference.trashedAt == nil else { throw LibraryError.referenceInTrash(id) }
-                let record = MembershipRow(collectionID: collectionID, referenceID: id)
-                try record.insert(db, onConflict: .ignore)
+                if isMember {
+                    let record = MembershipRow(collectionID: collectionID, referenceID: id)
+                    try record.insert(db, onConflict: .ignore)
+                } else {
+                    try MembershipRow
+                        .filter(MembershipRow.CodingKeys.collectionID == collectionID.databaseKey)
+                        .filter(MembershipRow.CodingKeys.referenceID == id.databaseKey)
+                        .deleteAll(db)
+                }
             }
         }
     }

@@ -139,11 +139,15 @@ extension SQLiteLibrary {
     }
 
     public func moveReferenceToTrash(id: UUID) async throws {
-        try await setTrashState(id: id, trashed: true)
+        try await moveReferencesToTrash(ids: [id])
+    }
+
+    public func moveReferencesToTrash(ids: [UUID]) async throws {
+        try await setTrashState(ids: ids, trashed: true)
     }
 
     public func restoreReference(id: UUID) async throws {
-        try await setTrashState(id: id, trashed: false)
+        try await setTrashState(ids: [id], trashed: false)
     }
 
     public func attachments(for referenceID: UUID) async throws -> [AttachmentRecord] {
@@ -152,13 +156,17 @@ extension SQLiteLibrary {
         }
     }
 
-    private func setTrashState(id: UUID, trashed: Bool) async throws {
+    private func setTrashState(ids: [UUID], trashed: Bool) async throws {
+        guard !ids.isEmpty else { return }
         try await withFileLock { db in
-            var record = try Self.requireReference(id, in: db)
-            guard (record.trashedAt != nil) != trashed else { return }
-            record.trashedAt = trashed ? Int64(Date().timeIntervalSince1970) : nil
+            let trashedAt = trashed ? Int64(Date().timeIntervalSince1970) : nil
             try db.inTransaction {
-                try record.update(db, columns: [ReferenceRow.CodingKeys.trashedAt])
+                for id in ids {
+                    var record = try Self.requireReference(id, in: db)
+                    guard (record.trashedAt != nil) != trashed else { continue }
+                    record.trashedAt = trashedAt
+                    try record.update(db, columns: [ReferenceRow.CodingKeys.trashedAt])
+                }
                 return .commit
             }
         }
