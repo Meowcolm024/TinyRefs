@@ -102,13 +102,14 @@ struct ReferenceTable: View {
                     TableRow(row)
                 }
             }
+            .dropDestination(for: URL.self) { _, urls in
+                _ = model.dropBibliographies(urls, in: model.tableScope)
+            }
         }
         .contextMenu(forSelectionType: UUID.self) { ids in
             let references = rows.filter { ids.contains($0.id) }.map(\.reference)
             if references.isEmpty {
-                Button("New Reference…") { model.editor = .newReference }
-                Button("Import…") { model.filePicker = .importBibliography(model.tableScope) }
-                    .disabled(!model.tableScope.allowsImport)
+                emptyAreaMenu
             } else {
                 Button(references.count == 1 ? "Export as BibTeX…" : "Export Selected as BibTeX…") {
                     Task { await model.exportBibliography(.selection(references)) }
@@ -127,16 +128,21 @@ struct ReferenceTable: View {
         }
         .overlay {
             if rows.isEmpty {
-                ContentUnavailableView(
-                    model.tableSearch.isEmpty ? "No References" : "No Matching References",
-                    systemImage: model.tableSearch.isEmpty ? "books.vertical" : "magnifyingglass"
-                )
-                .allowsHitTesting(false)
+                ZStack {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .modifier(FileDropHighlight(enabled: model.tableScope.allowsImport && !model.working) {
+                            model.dropBibliographies($0, in: model.tableScope)
+                        })
+                        .contextMenu { emptyAreaMenu }
+                    ContentUnavailableView(
+                        model.tableSearch.isEmpty ? "No References" : "No Matching References",
+                        systemImage: model.tableSearch.isEmpty ? "books.vertical" : "magnifyingglass"
+                    )
+                    .allowsHitTesting(false)
+                }
             }
         }
-        .modifier(FileDropHighlight(enabled: model.tableScope.allowsImport && !model.working) {
-            model.dropBibliographies($0, in: model.tableScope)
-        })
         .onKeyPress(.space, phases: .down) { press in
             guard press.modifiers.isEmpty, !model.working, model.detailsRequest.id != nil else { return .ignored }
             if quickLookURL != nil {
@@ -152,6 +158,13 @@ struct ReferenceTable: View {
         }
         .task(id: quickLookRequest) { await loadQuickLook() }
         .quickLookPreview($quickLookURL)
+    }
+
+    @ViewBuilder
+    private var emptyAreaMenu: some View {
+        Button("New Reference…") { model.editor = .newReference }
+        Button("Import…") { model.filePicker = .importBibliography(model.tableScope) }
+            .disabled(!model.tableScope.allowsImport)
     }
 
     private func loadQuickLook() async {

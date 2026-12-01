@@ -3,6 +3,36 @@ import Testing
 import TinyRefs
 @testable import TinyRefsApp
 
+@Test @MainActor func inspectorShowsDuplicateMetadataOnceAndKeepsDistinctValues() throws {
+    var metadata = ReferenceMetadata(citationKey: "Example", entryType: "article", fields: [
+        "title": "{Example}", "author": "{Doe, Jane}", "keywords": "{logic, types}",
+        "date": "{2025-04-12}", "year": "{2025}", "month": "{April}", "day": "12",
+        "journaltitle": "{Journal of Logic}", "journal": "{Journal of Logic}",
+        "location": "{London}", "address": "{London}", "booktitle": "{Proceedings}",
+        "doi": "{10.1234/example}", "url": "{https://dx.doi.org/10.1234/example}",
+        "isbn": "{978-1-23456-789-0}", "pages": "{12--18}", "custom_note": "{Keep this}",
+    ])
+    let parsed = try BibLaTeX.structuredFields(for: metadata)
+    let row = ReferenceRow(.init(id: UUID(), metadata: metadata), parsed)
+    let fields = ReferenceInspector.plainFields(for: row)
+    #expect(fields.map(\.key) == ["journaltitle", "booktitle", "pages", "location", "isbn", "custom_note"])
+    #expect(fields.first?.label == "Published In")
+    #expect(fields.first(where: { $0.key == "pages" })?.value == "12–18")
+    #expect(ReferenceInspector.additionalURL(in: parsed) == nil)
+
+    metadata.fields["journal"] = "{Another Journal}"
+    metadata.fields["address"] = "{Oxford}"
+    metadata.fields["year"] = "{2024}"
+    metadata.fields["month"] = "{May}"
+    metadata.fields["url"] = "{https://example.org/article}"
+    let distinct = try BibLaTeX.structuredFields(for: metadata)
+    let distinctRow = ReferenceRow(.init(id: row.id, metadata: metadata), distinct)
+    #expect(ReferenceInspector.plainFields(for: distinctRow).map(\.key) == [
+        "journaltitle", "journal", "booktitle", "pages", "address", "location", "isbn", "custom_note", "month", "year",
+    ])
+    #expect(ReferenceInspector.additionalURL(in: distinct) == "https://example.org/article")
+}
+
 @Test func quickLookResolvesAnAvailableAttachmentForTheCurrentSelection() async throws {
     try await withTemporaryLibrary { @MainActor library, directory in
         let reference = try await library.createReference(.init(citationKey: "SystemT", entryType: "book"))
@@ -22,8 +52,12 @@ import TinyRefs
         let availableURL = try await library.attachmentFile(for: reference.id, attachmentID: available.id)
         #expect(try await model.quickLookAttachment(for: request) == availableURL)
 
-        model.tableSelection = []
+        try await model.perform { _ in }
         #expect(try await model.quickLookAttachment(for: request) == nil)
+        let currentRequest = model.detailsRequest
+        #expect(try await model.quickLookAttachment(for: currentRequest) == availableURL)
+        model.tableSelection = []
+        #expect(try await model.quickLookAttachment(for: currentRequest) == nil)
     }
 }
 
@@ -42,20 +76,242 @@ import TinyRefs
         model.selectScope(.collection(firstCollection.id))
         model.tableSearch = "First"
         model.tableSelection = [firstReference.id]
+        model.setExpanded(true, collectionID: firstCollection.id)
         await model.loadTable(model.tableQuery)
+        await model.loadDetails(model.detailsRequest)
+        model.previewableReferences = [firstReference.id]
+        let firstRevision = model.revision
 
         await model.openLibrary(at: directory.appendingPathComponent("Missing"))
         #expect(model.notice != nil)
         #expect(model.selectedReference == firstReference)
         #expect(model.tableScope == .collection(firstCollection.id))
+        #expect(model.revision == firstRevision)
 
         model.notice = nil
         await model.openLibrary(at: secondDirectory)
         #expect(model.libraryDirectory?.path == secondDirectory.resolvingSymlinksInPath().path)
         #expect(model.tableScope == .library)
         #expect(model.tableSearch.isEmpty && model.tableSelection.isEmpty && model.collections.isEmpty)
+        #expect(model.tableRows.isEmpty)
+        #expect(model.expandedCollections.isEmpty)
+        #expect(model.details == nil)
+        #expect(model.previewableReferences.isEmpty)
+        #expect(model.revision == firstRevision + 1)
         await model.loadTable(model.tableQuery)
         #expect(model.tableRows.map(\.reference) == [secondReference])
+    }
+}
+
+@Test func openingAtStartupReportsFailureThenCreatesTheRequestedLibrary() async throws {
+    try await withTemporaryLibrary { @MainActor _, directory in
+        let model = LibraryWindowModel()
+        let destination = directory.appendingPathComponent("New", isDirectory: true)
+
+        await model.openLibrary(at: destination)
+        #expect(model.store == nil)
+        #expect(model.startupError != nil)
+        #expect(model.notice == nil)
+        #expect(!model.opening && !model.working)
+        #expect(model.revision == 0)
+
+        model.editor = .newReference
+        await model.openLibrary(at: destination, createIfMissing: true)
+        #expect(model.store == nil)
+        #expect(model.startupError != nil)
+        #expect(!FileManager.default.fileExists(atPath: destination.path))
+        model.editor = nil
+
+        await model.openLibrary(at: destination, createIfMissing: true)
+        #expect(model.libraryDirectory?.path == destination.resolvingSymlinksInPath().path)
+        #expect(model.startupError == nil)
+        #expect(!model.opening && !model.working)
+        #expect(model.revision == 1)
+        let created = try SQLiteLibrary(existingAt: destination)
+        #expect(try await created.references(in: .library).isEmpty)
+    }
+}
+
+@Test func cancellingAnOpenKeepsTheCurrentLibrary() async throws {
+    try await withTemporaryLibrary { @MainActor library, directory in
+        let model = LibraryWindowModel()
+        await model.openLibrary(at: library.databaseURL)
+        let originalDirectory = try #require(model.libraryDirectory)
+        let revision = model.revision
+        let destination = directory.appendingPathComponent("Other", isDirectory: true)
+        _ = try SQLiteLibrary.create(at: destination)
+
+        let opening = Task { await model.openLibrary(at: destination) }
+        opening.cancel()
+        await opening.value
+
+        #expect((model.store as? SQLiteLibrary)?.databaseURL == library.databaseURL)
+        #expect(model.libraryDirectory == originalDirectory)
+        #expect(model.notice == nil && model.startupError == nil)
+        #expect(!model.opening && !model.working)
+        #expect(model.revision == revision)
+    }
+}
+
+@Test func libraryCommandsRespectBusyAndPresentationState() async throws {
+    try await withTemporaryLibrary { @MainActor library, _ in
+        let model = LibraryWindowModel()
+        #expect(model.canOpenLibrary)
+        #expect(!model.canExportBibliography)
+        do {
+            try await model.perform { _ in }
+            Issue.record("Expected the library to be unavailable")
+        } catch WindowError.libraryUnavailable {}
+        #expect(model.revision == 0)
+
+        model.store = library
+        #expect(model.canExportBibliography)
+        model.confirmation = .openLink(URL(fileURLWithPath: "/"))
+        #expect(!model.canOpenLibrary)
+        model.confirmation = nil
+        model.filePicker = .importBibliography(.library)
+        #expect(!model.canOpenLibrary)
+        model.filePicker = nil
+        await model.exportBibliography()
+        #expect(!model.canOpenLibrary && !model.canExportBibliography)
+        let document = try #require(model.bibliographyDocument)
+        await model.exportBibliography(.selection([]))
+        #expect(model.bibliographyDocument?.filename == document.filename)
+        model.bibliographyDocument = nil
+
+        let reference = try await model.perform { store in
+            #expect(model.working)
+            #expect(!model.canOpenLibrary && !model.canExportBibliography)
+            do {
+                try await model.perform { _ in }
+                Issue.record("Expected the library to be busy")
+            } catch WindowError.libraryBusy {}
+            #expect(model.revision == 0)
+            return try await store.createReference(.init(citationKey: "Example", entryType: "book"))
+        }
+        #expect(try await library.reference(id: reference.id) == reference)
+        #expect(!model.working)
+        #expect(model.revision == 1)
+    }
+}
+
+@Test(arguments: ["", "@book{First,} @book{Second,}"])
+func creatingFromBibTeXRequiresExactlyOneEntry(source: String) async throws {
+    try await withTemporaryLibrary { @MainActor library, _ in
+        let model = LibraryWindowModel(store: library)
+        do {
+            try await model.createReference(fromBibTeX: source)
+            Issue.record("Expected the model to reject zero or multiple BibTeX entries")
+        } catch WindowError.expectedSingleReference {}
+        #expect(try await library.references(in: .library).isEmpty)
+        #expect(model.tableScope == .library)
+        #expect(model.tableSelection.isEmpty)
+        #expect(model.revision == 1)
+        #expect(!model.working)
+    }
+}
+
+@Test func loadingDetailsUsesTheLatestMetadataMembershipsAndAttachments() async throws {
+    try await withTemporaryLibrary { @MainActor library, directory in
+        let original = try await library.createReference(.init(citationKey: "Original", entryType: "book", fields: [
+            "title": "{Original title}", "note": "{Remove}", "publisher": "{Example Press}",
+        ]))
+        let collection = try await library.createCollection(named: "Reading")
+        try await library.setMembership(.init(collectionID: collection.id, referenceID: original.id), isMember: true)
+        let source = directory.appendingPathComponent("notes.txt")
+        try Data("Notes".utf8).write(to: source)
+        let attachment = try await library.attachFile(at: source, to: original.id)
+
+        let model = LibraryWindowModel(store: library)
+        await model.loadTable(model.tableQuery)
+        model.tableSelection = [original.id]
+        let previousRequest = model.detailsRequest
+        await model.loadDetails(previousRequest)
+        #expect(model.details?.reference == original)
+        #expect(model.details?.collectionIDs == [collection.id])
+        #expect(model.details?.attachments == [attachment])
+
+        let edited = ReferenceMetadata(citationKey: "Edited", entryType: "article", fields: [
+            "title": "{Edited title}", "publisher": "{Example Press}", "custom": "{Added}",
+        ])
+        try await model.save(edited, replacing: original)
+        let currentRequest = model.detailsRequest
+        #expect(currentRequest.revision == previousRequest.revision + 1)
+        await model.loadDetails(previousRequest)
+        #expect(model.details?.reference == original)
+        await model.loadDetails(currentRequest)
+        #expect(model.tableRows.first?.reference == original)
+        #expect(model.selectedReference?.id == original.id)
+        #expect(model.selectedReference?.metadata == edited)
+        #expect(model.selectedRow?.title == "Edited title")
+
+        model.tableSelection = [UUID()]
+        await model.loadDetails(model.detailsRequest)
+        #expect(model.details == nil)
+        #expect(model.selectedReference == nil)
+        model.tableSelection = [original.id]
+        await model.loadDetails(model.detailsRequest)
+        try #require(model.details != nil)
+        model.tableSelection = []
+        await model.loadDetails(model.detailsRequest)
+        #expect(model.details == nil)
+    }
+}
+
+@Test func staleAndCancelledTableLoadsLeaveTheCurrentResultsInPlace() async throws {
+    try await withTemporaryLibrary { @MainActor library, _ in
+        let active = try await library.createReference(.init(citationKey: "Active", entryType: "book"))
+        let trashed = try await library.createReference(.init(citationKey: "Trashed", entryType: "book"))
+        try await library.moveReferenceToTrash(id: trashed.id)
+        let model = LibraryWindowModel(store: library)
+        let oldQuery = model.tableQuery
+        model.selectScope(.trash)
+        await model.loadTable(model.tableQuery)
+        model.tableSelection = [trashed.id]
+
+        model.selectScope(.trash)
+        await model.loadTable(oldQuery)
+        #expect(model.tableRows.map(\.id) == [trashed.id])
+        #expect(model.tableSelection == [trashed.id])
+
+        model.tableSearch = active.metadata.citationKey
+        let query = model.tableQuery
+        let loading = Task { await model.loadTable(query) }
+        loading.cancel()
+        await loading.value
+        #expect(model.tableRows.map(\.id) == [trashed.id])
+        #expect(model.tableSelection == [trashed.id])
+        #expect(model.notice == nil)
+    }
+}
+
+@Test func deletingTheSelectedCollectionReturnsToTheLibrary() async throws {
+    try await withTemporaryLibrary { @MainActor library, _ in
+        let parent = try await library.createCollection(named: "Parent")
+        let child = try await library.createCollection(named: "Child", parentID: parent.id)
+        let reference = try await library.createReference(.init(citationKey: "Example", entryType: "book"))
+        try await library.setMembership(.init(collectionID: parent.id, referenceID: reference.id), isMember: true)
+        let model = LibraryWindowModel(store: library)
+        await model.loadCollections()
+        model.setExpanded(true, collectionID: parent.id)
+        model.setExpanded(false, collectionID: parent.id)
+        #expect(model.expandedCollections.isEmpty)
+        model.selectScope(.collection(parent.id))
+        await model.loadTable(model.tableQuery)
+        model.tableSelection = [reference.id]
+        try #require(model.selectedReference == reference)
+
+        model.confirm(.deleteCollection(parent))
+        try await waitForRevision(1, in: model)
+        await model.loadCollections()
+        #expect(model.tableScope == .library)
+        #expect(model.selectedCollection == nil)
+        #expect(model.tableRows.isEmpty && model.tableSelection.isEmpty)
+        #expect(model.collectionTree.map(\.id) == [child.id])
+        #expect(model.title(for: model.tableScope) == "Library")
+        #expect(model.title(for: .collection(child.id)) == child.name)
+        #expect(model.title(for: .collection(parent.id)) == "Collection")
+        #expect(try await library.reference(id: reference.id) == reference)
     }
 }
 
@@ -72,11 +328,15 @@ import TinyRefs
         await model.loadCollections()
         model.selectScope(.collection(source.id))
         let drag = CollectionDrag(collectionID: source.id)
+        let foreignDrag = CollectionDrag(collectionID: source.id, libraryDirectory: URL(fileURLWithPath: "/Other"))
         #expect(!model.dropCollection(drag, into: source.id))
         #expect(!model.dropCollection(drag, into: child.id))
         #expect(!model.dropCollection(drag, into: nil))
+        #expect(!model.dropCollection(drag, into: UUID()))
+        #expect(!model.dropCollection(foreignDrag, into: target.id))
 
-        try await model.moveCollection(id: source.id, to: target.id)
+        try #require(model.dropInCollections([.collection(drag)], collectionID: target.id))
+        try await waitForRevision(1, in: model)
         await model.loadCollections()
         #expect(model.expandedCollections.contains(target.id))
         #expect(model.tableScope == .collection(source.id))
@@ -88,6 +348,168 @@ import TinyRefs
         #expect(model.collectionTree.first?.id == source.id)
         #expect(model.collectionTree.first?.children.map(\.id) == [child.id])
         #expect(try await library.memberships(for: reference.id) == [membership])
+    }
+}
+
+@Test func droppingReferencesAddsMembershipsAndRejectsForeignOrMixedItems() async throws {
+    try await withTemporaryLibrary { @MainActor library, directory in
+        let destination = try await library.createCollection(named: "Reading")
+        let first = try await library.createReference(.init(citationKey: "First", entryType: "book"))
+        let second = try await library.createReference(.init(citationKey: "Second", entryType: "book"))
+        let firstItem = CollectionDrop.reference(ReferenceDrag(referenceID: first.id))
+        let secondItem = CollectionDrop.reference(ReferenceDrag(referenceID: second.id))
+        let foreignItem = CollectionDrop.reference(ReferenceDrag(referenceID: second.id, libraryDirectory: directory))
+        let model = LibraryWindowModel(store: library)
+
+        #expect(!model.dropInCollections([], collectionID: destination.id))
+        #expect(!model.dropInCollections([firstItem], collectionID: nil))
+        #expect(!model.dropInCollections([firstItem, foreignItem], collectionID: destination.id))
+        let bibliography = directory.appendingPathComponent("References.bib")
+        #expect(!model.dropInCollections([firstItem, .bibliography(bibliography)], collectionID: destination.id))
+
+        try #require(model.dropInCollections([firstItem, secondItem], collectionID: destination.id))
+        try await waitForRevision(1, in: model)
+        #expect(try await library.references(in: .collection(destination.id)) == [first, second])
+
+        model.setMembership(first.id, in: destination.id, isMember: false)
+        try await waitForRevision(2, in: model)
+        #expect(try await library.references(in: .collection(destination.id)) == [second])
+    }
+}
+
+@Test func droppingBibliographiesImportsIntoTheDestinationAndReportsFailures() async throws {
+    try await withTemporaryLibrary { @MainActor library, directory in
+        let collection = try await library.createCollection(named: "Reading")
+        let model = LibraryWindowModel(store: library)
+        let fixture = try #require(Bundle.module.url(
+            forResource: "Subtyping", withExtension: "bib", subdirectory: "Fixtures"
+        ))
+        let source = directory.appendingPathComponent("Subtyping.BIB")
+        try FileManager.default.copyItem(at: fixture, to: source)
+        let wrongExtension = directory.appendingPathComponent("Notes.txt")
+        let remote = try #require(URL(string: "https://example.org/References.bib"))
+        #expect(!model.dropBibliographies([], in: .library))
+        #expect(!model.dropBibliographies([source], in: .trash))
+        #expect(!model.dropBibliographies([source, wrongExtension], in: .library))
+        #expect(!model.dropBibliographies([remote], in: .library))
+
+        try #require(model.dropInCollections([.bibliography(source)], collectionID: collection.id))
+        try await waitForRevision(1, in: model)
+        #expect(model.notice == nil)
+        model.selectScope(.collection(collection.id))
+        await model.loadTable(model.tableQuery)
+        let imported = model.tableRows.map(\.reference)
+        #expect(imported.map(\.metadata.citationKey) == ["Amin2016", "Hu2019", "Odersky2016", "Rapoport2019"])
+
+        let hu = try #require(imported.first { $0.metadata.citationKey == "Hu2019" })
+        #expect(hu.metadata.fields["issue_date"] == "{January 2020}")
+        #expect(hu.metadata.fields["articleno"] == "{9}")
+        model.tableSelection = [hu.id]
+        await model.loadDetails(model.detailsRequest)
+        let details = try #require(model.details)
+        #expect(details.collectionIDs == [collection.id])
+        #expect(details.row.structured.authors.last?.displayName == "Ondřej Lhoták")
+        #expect(details.row.structured.date?.text == "2019-12")
+        #expect(ReferenceInspector.additionalURL(in: details.row.structured) == nil)
+
+        let amin = try #require(model.tableRows.first { $0.key == "Amin2016" })
+        let container = try #require(ReferenceInspector.plainFields(for: amin).first { $0.key == "booktitle" })
+        #expect(container.label == "Published In")
+        #expect(container.value == "A List of Successes That Can Change the World: Essays Dedicated to Philip Wadler on the Occasion of His 60th Birthday")
+
+        let missing = directory.appendingPathComponent("Missing.bib")
+        try #require(model.dropBibliographies([missing], in: .library))
+        try await waitForRevision(2, in: model)
+        #expect(model.notice?.title == "TinyRefs")
+        #expect(try await library.references(in: .library) == imported)
+    }
+}
+
+@Test func droppingFilesTracksAvailablePDFsAndDetachingRemovesTheManagedCopy() async throws {
+    try await withTemporaryLibrary { @MainActor library, directory in
+        let reference = try await library.createReference(.init(citationKey: "Example", entryType: "book"))
+        let model = LibraryWindowModel(store: library)
+        let notes = directory.appendingPathComponent("Notes.txt")
+        let pdf = directory.appendingPathComponent("Paper.PDF")
+        try Data("Notes".utf8).write(to: notes)
+        try Data("%PDF-1.4".utf8).write(to: pdf)
+        let remote = try #require(URL(string: "https://example.org/Paper.pdf"))
+        #expect(!model.dropFiles([], on: reference))
+        #expect(!model.dropFiles([remote], on: reference))
+
+        try #require(model.dropFiles([notes], on: reference))
+        try await waitForRevision(1, in: model)
+        await model.refreshPDFAvailability(for: reference.id)
+        #expect(model.previewableReferences.isEmpty)
+
+        try #require(model.dropFiles([pdf], on: reference))
+        try await waitForRevision(2, in: model)
+        await model.refreshPDFAvailability(for: reference.id)
+        #expect(model.previewableReferences == [reference.id])
+        let attachments = try await library.attachments(for: reference.id)
+        let pdfAttachment = try #require(attachments.first(where: { $0.originalFilename == "Paper.PDF" }))
+        let notesAttachment = try #require(attachments.first(where: { $0.originalFilename == "Notes.txt" }))
+        let managedPDF = try await library.attachmentFile(for: reference.id, attachmentID: pdfAttachment.id)
+        try FileManager.default.removeItem(at: managedPDF)
+        await model.refreshPDFAvailability(for: reference.id)
+        #expect(model.previewableReferences.isEmpty)
+        #expect(model.notice == nil)
+
+        let managedNotes = try await library.attachmentFile(for: reference.id, attachmentID: notesAttachment.id)
+        model.confirm(.detach(notesAttachment))
+        try await waitForRevision(3, in: model)
+        #expect(try await library.attachments(for: reference.id) == [pdfAttachment])
+        #expect(!FileManager.default.fileExists(atPath: managedNotes.path))
+        #expect(FileManager.default.fileExists(atPath: notes.path))
+    }
+}
+
+@Test func bibliographyDropsCanAttachToAReferenceOrImportIntoACollection() async throws {
+    try await withTemporaryLibrary { @MainActor library, directory in
+        let collection = try await library.createCollection(named: "Reading")
+        let reference = try await library.createReference(.init(citationKey: "Existing", entryType: "book"))
+        try await library.setMembership(.init(collectionID: collection.id, referenceID: reference.id), isMember: true)
+        let source = directory.appendingPathComponent("New.BIB")
+        try Data("@book{Imported, title = {New reference}}".utf8).write(to: source)
+        let model = LibraryWindowModel(store: library)
+        model.selectScope(.collection(collection.id))
+
+        try #require(model.dropFiles([source], on: reference))
+        try await waitForRevision(1, in: model)
+        #expect(try await library.references(in: model.tableScope) == [reference])
+        let attachments = try await library.attachments(for: reference.id)
+        #expect(attachments.map(\.originalFilename) == ["New.BIB"])
+
+        try #require(model.dropBibliographies([source], in: model.tableScope))
+        try await waitForRevision(2, in: model)
+        await model.loadTable(model.tableQuery)
+        #expect(model.tableRows.map(\.key) == ["Existing", "Imported"])
+        #expect(try await library.attachments(for: reference.id) == attachments)
+    }
+}
+
+@Test func trashingAndRestoringAReferenceClearsOnlyItsSelection() async throws {
+    try await withTemporaryLibrary { @MainActor library, directory in
+        let reference = try await library.createReference(.init(citationKey: "Example", entryType: "book"))
+        let other = try await library.createReference(.init(citationKey: "Other", entryType: "book"))
+        let model = LibraryWindowModel(store: library)
+        model.tableSelection = [reference.id, other.id]
+        model.trash(reference)
+        try await waitForRevision(1, in: model)
+        #expect(model.tableSelection == [other.id])
+        let trashed = try #require(try await library.reference(id: reference.id))
+        #expect(trashed.trashedAt != nil)
+        #expect(!model.dropFiles([directory.appendingPathComponent("Notes.txt")], on: trashed))
+
+        model.selectScope(.trash)
+        await model.loadTable(model.tableQuery)
+        model.tableSelection = [reference.id]
+        model.restore(trashed)
+        try await waitForRevision(2, in: model)
+        #expect(model.tableSelection.isEmpty)
+        #expect(try await library.reference(id: reference.id) == reference)
+        await model.loadTable(model.tableQuery)
+        #expect(model.tableRows.isEmpty)
     }
 }
 
@@ -190,4 +612,15 @@ func newReferenceAppearsSelectedInUnfiledItems(fromBibTeX: Bool) async throws {
         model.selectScope(.trash)
         #expect(model.tableSelection.isEmpty)
     }
+}
+
+@MainActor
+private func waitForRevision(_ revision: Int, in model: LibraryWindowModel) async throws {
+    let clock = ContinuousClock()
+    let deadline = clock.now + .seconds(5)
+    while model.revision < revision && clock.now < deadline {
+        try await clock.sleep(for: .milliseconds(10))
+    }
+    try #require(model.revision == revision, "Expected the window operation to finish and advance its revision")
+    #expect(!model.working)
 }

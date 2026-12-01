@@ -1,0 +1,130 @@
+@article{Hu2019,
+	author = {Hu, Jason Z. S. and Lhot{\'a}k, Ond{\v r}ej},
+	title = {Undecidability of d<: and its decidable fragments},
+	year = {2019},
+	issue_date = {January 2020},
+	publisher = {Association for Computing Machinery},
+	address = {New York, NY, USA},
+	volume = {4},
+	number = {POPL},
+	url = {https://doi.org/10.1145/3371077},
+	doi = {10.1145/3371077},
+	abstract = {Dependent Object Types (DOT) is a calculus with path dependent
+	            types, intersection types, and object self-references, which
+	            serves as the core calculus of Scala 3. Although the calculus has
+	            been proven sound, it remains open whether type checking in DOT
+	            is decidable. In this paper, we establish undecidability proofs
+	            of type checking and subtyping of D<:, a syntactic subset of DOT.
+	            It turns out that even for D<:, undecidability is surprisingly
+	            difficult to show, as evidenced by counterexamples for past
+	            attempts. To prove undecidability, we discover an equivalent
+	            definition of the D<: subtyping rules in normal form. Besides
+	            being easier to reason about, this definition makes the
+	            phenomenon of subtyping reflection explicit as a single inference
+	            rule. After removing this rule, we discover two decidable
+	            fragments of D<: subtyping and identify algorithms to decide
+	            them. We prove soundness and completeness of the algorithms with
+	            respect to the fragments, and we prove that the algorithms
+	            terminate. Our proofs are mechanized in a combination of Coq and
+	            Agda.},
+	journal = {Proc. ACM Program. Lang.},
+	month = dec,
+	articleno = {9},
+	numpages = {30},
+	keywords = {Undecidability, Dependent Object Types, Algorithmic Typing, $D_{
+	            <:}$},
+}
+
+@inbook{Amin2016,
+	author = "Amin, Nada and Gr{\"u}tter, Samuel and Odersky, Martin and Rompf,
+	          Tiark and Stucki, Sandro",
+	editor = "Lindley, Sam and McBride, Conor and Trinder, Phil and Sannella,
+	          Don",
+	title = "The Essence of Dependent Object Types",
+	bookTitle = "A List of Successes That Can Change the World: Essays Dedicated
+	             to Philip Wadler on the Occasion of His 60th Birthday",
+	year = "2016",
+	publisher = "Springer International Publishing",
+	address = "Cham",
+	pages = "249--272",
+	abstract = "Focusing on path-dependent types, the paper develops foundations
+	            for Scala from first principles. Starting from a simple calculus
+	            D{\$}{\$}{\_}{\{}<:{\}}{\$}{\$}<:of dependent functions, it adds
+	            records, intersections and recursion to arrive at DOT, a calculus
+	            for dependent object types. The paper shows an encoding of System
+	            F with subtyping in D{\$}{\$}{\_}{\{}<:{\}}{\$}{\$}<:and
+	            demonstrates the expressiveness of DOT by modeling a range of
+	            Scala constructs in it.",
+	isbn = "978-3-319-30936-1",
+	doi = "10.1007/978-3-319-30936-1_14",
+	url = "https://doi.org/10.1007/978-3-319-30936-1_14",
+}
+@article{Rapoport2019,
+	author = {Rapoport, Marianna and Lhot{\'a}k, e{\v r}ej},
+	title = {A path to DOT: formalizing fully path-dependent types},
+	year = {2019},
+	issue_date = {October 2019},
+	publisher = {Association for Computing Machinery},
+	address = {New York, NY, USA},
+	volume = {3},
+	number = {OOPSLA},
+	url = {https://doi.org/10.1145/3360571},
+	doi = {10.1145/3360571},
+	abstract = {The Dependent Object Types (DOT) calculus aims to formalize the
+	            Scala programming language with a focus on path-dependent
+	            types&nbsp;— types such as x.a1… an.T that depend on the runtime
+	            value of a path x.a1… an to an object. Unfortunately, existing
+	            formulations of DOT can model only types of the form x.A which
+	            depend on variables rather than general paths. This restriction
+	            makes it impossible to model nested module dependencies. Nesting
+	            small components inside larger ones is a necessary ingredient of
+	            a modular, scalable language. DOT’s variable restriction thus
+	            undermines its ability to fully formalize a variety of
+	            programming-language features including Scala’s module system,
+	            family polymorphism, and covariant specialization. This paper
+	            presents the pDOT calculus, which generalizes DOT to support
+	            types that depend on paths of arbitrary length, as well as
+	            singleton types to track path equality. We show that naive
+	            approaches to add paths to DOT make it inherently unsound, and
+	            present necessary conditions for such a calculus to be sound. We
+	            discuss the key changes necessary to adapt the techniques of the
+	            DOT soundness proofs so that they can be applied to pDOT. Our
+	            paper comes with a Coq-mechanized type-safety proof of pDOT. With
+	            support for paths of arbitrary length, pDOT can realize DOT’s
+	            full potential for formalizing Scala-like calculi.},
+	journal = {Proc. ACM Program. Lang.},
+	month = oct,
+	articleno = {145},
+	numpages = {29},
+	keywords = {paths, dependent types, Scala, DOT},
+}
+@inproceedings{Odersky2016,
+	author = {Odersky, Martin and Martres, Guillaume and Petrashko, Dmitry},
+	title = {Implementing higher-kinded types in Dotty},
+	year = {2016},
+	isbn = {9781450346481},
+	publisher = {Association for Computing Machinery},
+	address = {New York, NY, USA},
+	url = {https://doi.org/10.1145/2998392.2998400},
+	doi = {10.1145/2998392.2998400},
+	abstract = {dotty is a new, experimental Scala compiler based on DOT, the
+	            calculus of Dependent Object Types. Higher-kinded types are a
+	            natural extension of first-order lambda calculus, and have been a
+	            core construct of Haskell and Scala. As long as such types are
+	            just partial applications of generic classes, they can be given a
+	            meaning in DOT relatively straightforwardly. But general lambdas
+	            on the type level require extensions of the DOT calculus to be
+	            expressible. This paper is an experience report where we describe
+	            and discuss four implementation strategies that we have tried out
+	            in the last three years. Each strategy was fully implemented in
+	            the dotty compiler. We discuss the usability and expressive power
+	            of each scheme, and give some indications about the amount of
+	            implementation difficulties encountered.},
+	booktitle = {Proceedings of the 2016 7th ACM SIGPLAN Symposium on Scala},
+	pages = {51–60},
+	numpages = {10},
+	keywords = {DOT, Scala, dependent object types, dotty, higher-kinded types,
+	            higher-order genericity, type constructor polymorphism},
+	location = {Amsterdam, Netherlands},
+	series = {SCALA 2016},
+}

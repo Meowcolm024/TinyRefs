@@ -5,6 +5,10 @@ struct ReferenceInspector: View {
     let model: LibraryWindowModel
 
     private static let commonFieldLabels = [
+        ("journaltitle", "Journal"),
+        ("journal", "Journal"),
+        ("booktitle", "Book Title"),
+        ("publisher", "Publisher"),
         ("series", "Series"),
         ("edition", "Edition"),
         ("volume", "Volume"),
@@ -27,6 +31,7 @@ struct ReferenceInspector: View {
         ("issn", "ISSN"),
         ("language", "Language"),
         ("note", "Note"),
+        ("abstract", "Abstract"),
     ]
 
     var body: some View {
@@ -93,27 +98,14 @@ struct ReferenceInspector: View {
 
     private func metadata(for row: ReferenceRow) -> some View {
         let parsed = row.structured
-        let fields = row.reference.metadata.fields
-        let commonFields = Self.commonFieldLabels.compactMap { name, label -> (String, String, [String])? in
-            guard let expression = fields[name] else { return nil }
-            return (label, parsed.fieldTexts?[name] ?? expression, [name])
-        }
         let readable = [
-            ("Editors", parsed.editors.map(\.displayName).joined(separator: "; "), ["editor"]),
-            ("Publication Date", parsed.date?.text ?? "", ["date", "year", "month", "day"]),
-            ("Event Date", parsed.eventDate?.text ?? "", ["eventdate"]),
-            ("Original Date", parsed.originalDate?.text ?? "", ["origdate"]),
-            ("Access Date", parsed.accessDate?.text ?? "", ["urldate"]),
-            ("Published In", parsed.containerTitle ?? "", ["journaltitle", "journal", "booktitle"]),
-            ("Publisher", parsed.publisher ?? "", ["publisher"]),
-            ("Keywords", parsed.keywords.joined(separator: ", "), ["keywords"]),
-            ("Abstract", parsed.abstract ?? "", ["abstract"]),
-        ].filter { !$0.1.isEmpty } + commonFields
-        var represented = Set(readable.flatMap(\.2))
-        if parsed.title != nil { represented.insert("title") }
-        if !parsed.authors.isEmpty { represented.insert("author") }
-        if parsed.doi != nil { represented.insert("doi") }
-        if parsed.url != nil { represented.insert("url") }
+            ("Editors", parsed.editors.map(\.displayName).joined(separator: "; ")),
+            ("Publication Date", parsed.date?.text ?? ""),
+            ("Event Date", parsed.eventDate?.text ?? ""),
+            ("Original Date", parsed.originalDate?.text ?? ""),
+            ("Access Date", parsed.accessDate?.text ?? ""),
+            ("Keywords", parsed.keywords.joined(separator: ", ")),
+        ].filter { !$0.1.isEmpty }
 
         return VStack(alignment: .leading, spacing: 10) {
             information("Citation Key", row.key, monospaced: true)
@@ -131,14 +123,68 @@ struct ReferenceInspector: View {
             if let doi = parsed.doi {
                 webLink("DOI", doi, destination: doiDestination(doi))
             }
-            if let url = parsed.url {
+            if let url = Self.additionalURL(in: parsed) {
                 webLink("URL", url, destination: doiDestination(url) ?? webDestination(url))
             }
-            ForEach(readable, id: \.0) { label, value, _ in
+            ForEach(readable, id: \.0) { label, value in
                 information(label, value)
             }
-            ForEach(fields.keys.filter { !represented.contains($0) }.sorted(), id: \.self) { name in
-                information(name, parsed.fieldTexts?[name] ?? fields[name] ?? "")
+            ForEach(Self.plainFields(for: row), id: \.key) { field in
+                information(field.label, field.value)
+            }
+        }
+    }
+
+    static func additionalURL(in parsed: StructuredBibliographyFields) -> String? {
+        guard let url = parsed.url else { return nil }
+        if let doi = parsed.doi, let destination = doiDestination(doi), doiDestination(url) == destination {
+            return nil
+        }
+        return url
+    }
+
+    static func plainFields(for row: ReferenceRow) -> [(key: String, label: String, value: String)] {
+        let parsed = row.structured
+        var fields = row.reference.metadata.fields
+        fields.merge(parsed.fieldTexts ?? [:]) { _, display in display }
+        let represented = [
+            ("title", parsed.title != nil), ("author", !parsed.authors.isEmpty),
+            ("editor", !parsed.editors.isEmpty), ("keywords", !parsed.keywords.isEmpty),
+            ("eventdate", parsed.eventDate != nil), ("origdate", parsed.originalDate != nil),
+            ("urldate", parsed.accessDate != nil), ("doi", parsed.doi != nil), ("url", parsed.url != nil),
+        ]
+        for (key, shown) in represented where shown { fields[key] = nil }
+
+        if let date = parsed.date { removeShownDateComponents(date, from: &fields) }
+        if let journal = fields["journaltitle"], journal == fields["journal"] { fields["journal"] = nil }
+        if let location = fields["location"], location == fields["address"] { fields["address"] = nil }
+
+        let container = ["journaltitle", "journal", "booktitle"].first { !(fields[$0] ?? "").isEmpty }
+        let common = Self.commonFieldLabels.compactMap { key, label -> (String, String, String)? in
+            guard let value = fields.removeValue(forKey: key) else { return nil }
+            return (key, key == container ? "Published In" : label, value)
+        }
+        let other = fields.sorted { $0.key < $1.key }.map { ($0.key, $0.key, $0.value) }
+        return common + other
+    }
+
+    private static func removeShownDateComponents(
+        _ date: StructuredBibliographyFields.PublicationDate, from fields: inout [String: String]
+    ) {
+        if fields["date"] == date.text { fields["date"] = nil }
+        if fields["year"] == date.text { fields["year"] = nil }
+        guard date.kind == .single, let start = date.start else { return }
+        if fields["year"].flatMap(Int.init) == start.year { fields["year"] = nil }
+        if let day = start.day, fields["day"].flatMap(Int.init) == day { fields["day"] = nil }
+
+        if let month = start.month, let field = fields["month"] {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.locale = Locale(identifier: "en_US_POSIX")
+            let index = month - 1
+            if Int(field) == month || [calendar.monthSymbols, calendar.shortMonthSymbols].contains(where: { names in
+                names.indices.contains(index) && field.caseInsensitiveCompare(names[index]) == .orderedSame
+            }) {
+                fields["month"] = nil
             }
         }
     }
