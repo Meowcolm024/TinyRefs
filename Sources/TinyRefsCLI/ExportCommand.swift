@@ -9,7 +9,8 @@ struct ExportCommand: AsyncParsableCommand {
     )
 
     @OptionGroup var databaseOptions: DatabaseOptions
-    @Argument(help: "The destination file. Omit to write to stdout.",
+    @OptionGroup var idInput: ReferenceIDInput
+    @Argument(help: "The destination file. Omit or use '-' for stdout.",
               completion: .file(extensions: ["bib", "json"]))
     var file: String?
     @Option(help: "Export active references in this collection.")
@@ -17,18 +18,28 @@ struct ExportCommand: AsyncParsableCommand {
     @Flag(help: "Export the shared reference metadata as JSON.")
     var json = false
 
+    func validate() throws {
+        if collection != nil, idInput.idsFrom != nil {
+            throw ValidationError("Choose either --collection or --ids-from.")
+        }
+    }
+
     func run() async throws {
+        let ids = try idInput.read()
         let library = try databaseOptions.openLibrary()
-        let destination = file.map { URL(fileURLWithPath: $0) }
+        let destination = file.flatMap { $0 == "-" ? nil : URL(fileURLWithPath: $0) }
         if let destination { try validateDestination(destination, in: library) }
 
-        let scope: ReferenceScope
-        if let collection {
-            scope = .collection(try await requireCollection(named: collection, in: library).id)
+        let references: [BibliographicReference]
+        if let ids {
+            references = try await library.activeReferences(ids: ids)
+        } else if let collection {
+            let selected = try await requireCollection(named: collection, in: library)
+            references = try await library.references(in: .collection(selected.id))
         } else {
-            scope = .library
+            references = try await library.references(in: .library)
         }
-        let metadata = try await library.references(in: scope).map(\.metadata)
+        let metadata = references.map(\.metadata)
         let text = try json ? BibLaTeX.structuredJSON(for: metadata) : BibLaTeX.serialize(metadata)
         if let destination {
             try Data(text.utf8).write(to: destination, options: .atomic)

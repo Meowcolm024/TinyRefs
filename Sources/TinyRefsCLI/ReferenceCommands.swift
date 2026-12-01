@@ -15,11 +15,16 @@ extension TinyRefsCommand {
         var unfiled = false
         @Flag(help: "Show references in Trash.")
         var trash = false
+        @Flag(help: "Print one reference UUID per line.")
+        var ids = false
+        @Flag(help: "Print an array of reference summaries as JSON.")
+        var json = false
 
         func validate() throws {
             if [collection != nil, unfiled, trash].count(where: { $0 }) > 1 {
                 throw ValidationError("Choose at most one of --collection, --unfiled, and --trash.")
             }
+            if ids, json { throw ValidationError("Choose either --ids or --json.") }
         }
 
         func run() async throws {
@@ -34,7 +39,16 @@ extension TinyRefsCommand {
             } else {
                 scope = .library
             }
-            for reference in try await library.references(in: scope, matching: text) {
+            let references = try await library.references(in: scope, matching: text)
+            if json {
+                try printJSON(references.map(QueryResult.init))
+                return
+            }
+            if ids {
+                for reference in references { print(displayID(reference.id)) }
+                return
+            }
+            for reference in references {
                 let metadata = reference.metadata
                 var columns = [displayID(reference.id), metadata.citationKey, metadata.entryType]
                 if let title = metadata.fields["title"] {
@@ -150,6 +164,22 @@ extension TinyRefsCommand {
         func run() async throws {
             try await databaseOptions.openLibrary().restoreReference(id: reference.uuid)
         }
+    }
+}
+
+private struct QueryResult: Encodable {
+    let id: String
+    let citationKey: String
+    let entryType: String
+    let title: String?
+    let trashedAt: Date?
+
+    init(_ reference: BibliographicReference) {
+        id = displayID(reference.id)
+        citationKey = reference.metadata.citationKey
+        entryType = reference.metadata.entryType
+        title = reference.metadata.fields["title"]
+        trashedAt = reference.trashedAt
     }
 }
 

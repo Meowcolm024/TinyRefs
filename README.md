@@ -52,3 +52,14 @@ tinyrefs=.build/release/tinyrefs
 "$tinyrefs" export library.bib
 "$tinyrefs" --help
 ```
+
+Use `-` to import from stdin or export to stdout. Query results can be passed
+as UUIDs to another command or read as JSON. Replace `Reading List` with the
+name of an existing collection.
+
+```sh
+"$tinyrefs" import --json - < references.bib
+"$tinyrefs" query --ids Haskell | "$tinyrefs" export --ids-from - -
+"$tinyrefs" query --ids Haskell | "$tinyrefs" collection add --ids-from - "Reading List"
+"$tinyrefs" query --json Haskell
+```

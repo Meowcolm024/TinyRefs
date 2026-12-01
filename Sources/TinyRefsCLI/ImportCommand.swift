@@ -9,7 +9,7 @@ struct ImportCommand: AsyncParsableCommand {
     )
 
     @OptionGroup var databaseOptions: DatabaseOptions
-    @Argument(help: "The UTF-8 bibliography file.", completion: .file(extensions: ["bib"]))
+    @Argument(help: "The UTF-8 bibliography file. Use '-' for stdin.", completion: .file(extensions: ["bib"]))
     var file: String
     @Option(help: "Add imported references to this collection.")
     var collection: String?
@@ -23,7 +23,7 @@ struct ImportCommand: AsyncParsableCommand {
     }
 
     func run() async throws {
-        let data = try Data(contentsOf: URL(fileURLWithPath: file))
+        let data = try readCLIInput(from: file)
         if json {
             print(try BibLaTeX.importJSON(from: data))
             return

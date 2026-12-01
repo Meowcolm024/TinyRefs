@@ -176,17 +176,21 @@ Commands identify references and attachments by UUID. Collection commands use ex
 
 | Command | Behavior |
 | --- | --- |
-| `import <file> [--collection <name>]` | Import the entire `.bib` file in one transaction. Print one new reference UUID per line. |
-| `import <file> --json` | Print a JSON preview of the parsed bibliography without opening the library. |
-| `export [<file>] [--collection <name>]` | Export active references from the library or the named collection as BibLaTeX. Print to stdout when the destination is omitted and write atomically when supplied. |
-| `export --json [<file>] [--collection <name>]` | Export active references in the same metadata JSON format as the import preview. Print to stdout when the destination is omitted. |
+| `import <file> [--collection <name>]` | Import a `.bib` file or use `-` for stdin. Import the entire input in one transaction and print one new reference UUID per line. |
+| `import <file> --json` | Print a JSON preview without opening the library. Accepts `-` for stdin. |
+| `export [<file>] [--collection <name> or --ids-from <file>]` | Export active references as BibLaTeX. Print to stdout when the destination is omitted or is `-`. Write named destinations atomically. |
+| `export --json` | Apply the same selection and destination options and emit the metadata JSON format used by the import preview. |
 | `query [<text>]` | List references or search by citation key and bibliographic fields. Print tab-separated UUID, citation key, entry type, and title when available. |
+| `query --ids [<text>]` | Print one lowercase reference UUID per line. |
+| `query --json [<text>]` | Print an array with `id`, `citation_key`, and `entry_type` per reference. Optional `title` is the stored BibLaTeX expression. Optional `trashed_at` is an ISO 8601 timestamp. |
 | `show <uuid>` | Print the reference's metadata, collections, and attachments as JSON, including attachment UUIDs. |
 | `key <uuid>` | Print the citation key on its own for scripting or copying. |
 | `create <key> <type> [--field <name=value>]` | Create a reference and print its UUID. |
 | `edit <uuid> [--key <key>] [--type <type>] [--field <name=value>] [--unset-field <name>]` | Update the citation key, entry type, or fields of an active reference. |
 
 `query` defaults to active references across the library. Pass one of `--collection <name>`, `--unfiled`, or `--trash` to choose a scope. `show` accepts active and trashed references. Repeat `--field` or `--unset-field` to edit multiple fields. Field values are BibLaTeX expressions such as `--field 'title={Linear Haskell}'`. When an edit names the same field in both options, the assignment takes precedence.
+
+Use `--ids-from <file>` or `--ids-from -` to read a UTF-8 list with one UUID per line. Blank lines are ignored and duplicates use their first occurrence. An empty list selects zero references. A malformed, missing, or trashed reference ID fails the command. Selected exports follow input order. `collection add` applies the batch in one transaction.
 
 ### Attachments
 
@@ -207,6 +211,7 @@ Commands identify references and attachments by UUID. Collection commands use ex
 | `collection move <name> [--parent <name>]` | Move a collection under a parent or to the top level when the parent is omitted. |
 | `collection delete <name>` | Delete the collection and its memberships. Its children move to the top level. |
 | `collection add <name> <uuid>` | Ensure an active reference belongs to the collection. |
+| `collection add <name> --ids-from <file>` | Add all supplied active references in one transaction. Use `-` for stdin. |
 | `collection remove <name> <uuid>` | Remove an active reference's membership in the collection. |
 
 ### Trash

@@ -16,6 +16,19 @@ extension SQLiteLibrary {
             .bibliographicReference
     }
 
+    /// Looks up active references in the requested order using a single database read.
+    public func activeReferences(ids: [UUID]) async throws -> [BibliographicReference] {
+        try await database.read { db in
+            try ids.map { id in
+                guard let reference = try Self.fetchReference(id, in: db) else {
+                    throw LibraryError.referenceNotFound(id)
+                }
+                guard reference.trashedAt == nil else { throw LibraryError.referenceInTrash(id) }
+                return reference
+            }
+        }
+    }
+
     public func references(
         in scope: ReferenceScope,
         matching text: String? = nil

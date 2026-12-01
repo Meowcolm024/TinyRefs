@@ -336,6 +336,24 @@ import Testing
     }
 }
 
+@Test func selectedExportLookupPreservesOrderAndRejectsUnavailableReferences() async throws {
+    try await withTemporaryLibrary { library, _ in
+        let first = try await library.createReference(.init(citationKey: "First", entryType: "article"))
+        let second = try await library.createReference(.init(citationKey: "Second", entryType: "book"))
+        #expect(try await library.activeReferences(ids: []).isEmpty)
+        #expect(try await library.activeReferences(ids: [second.id, first.id]) == [second, first])
+
+        let missing = UUID()
+        await #expect(throws: LibraryError.referenceNotFound(missing)) {
+            try await library.activeReferences(ids: [first.id, missing])
+        }
+        try await library.moveReferenceToTrash(id: second.id)
+        await #expect(throws: LibraryError.referenceInTrash(second.id)) {
+            try await library.activeReferences(ids: [first.id, second.id])
+        }
+    }
+}
+
 @Test func addingReferencesToACollectionIsAtomicAndPreservesExistingMemberships() async throws {
     try await withTemporaryLibrary { library, _ in
         let first = try await library.createReference(.init(citationKey: "First", entryType: "article"))
