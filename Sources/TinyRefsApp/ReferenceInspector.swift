@@ -4,12 +4,38 @@ import TinyRefs
 struct ReferenceInspector: View {
     let model: LibraryWindowModel
 
+    private static let commonFieldLabels = [
+        ("series", "Series"),
+        ("edition", "Edition"),
+        ("volume", "Volume"),
+        ("number", "Number"),
+        ("issue", "Issue"),
+        ("issue_date", "Issue Date"),
+        ("articleno", "Article Number"),
+        ("chapter", "Chapter"),
+        ("pages", "Pages"),
+        ("numpages", "Page Count"),
+        ("pagetotal", "Total Pages"),
+        ("address", "Address"),
+        ("location", "Location"),
+        ("institution", "Institution"),
+        ("school", "School"),
+        ("organization", "Organization"),
+        ("eventtitle", "Event Title"),
+        ("venue", "Venue"),
+        ("isbn", "ISBN"),
+        ("issn", "ISSN"),
+        ("language", "Language"),
+        ("note", "Note"),
+    ]
+
     var body: some View {
         let row = model.selectedRow
         let reference = row?.reference
         VStack(spacing: 0) {
             if let row {
-                header(row.title)
+                InspectorTitle(title: row.title)
+                    .id(row.id)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 19) {
                         actions(for: row.reference)
@@ -40,18 +66,6 @@ struct ReferenceInspector: View {
         })
     }
 
-    private func header(_ title: String) -> some View {
-        Text(title)
-            .font(.title3.weight(.semibold))
-            .lineLimit(2)
-            .fixedSize(horizontal: false, vertical: true)
-            .textSelection(.enabled)
-            .help(title)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 4)
-    }
-
     private func actions(for reference: BibliographicReference) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(reference.metadata.entryType)
@@ -80,6 +94,10 @@ struct ReferenceInspector: View {
     private func metadata(for row: ReferenceRow) -> some View {
         let parsed = row.structured
         let fields = row.reference.metadata.fields
+        let commonFields = Self.commonFieldLabels.compactMap { name, label -> (String, String, [String])? in
+            guard let expression = fields[name] else { return nil }
+            return (label, parsed.fieldTexts?[name] ?? expression, [name])
+        }
         let readable = [
             ("Editors", parsed.editors.map(\.displayName).joined(separator: "; "), ["editor"]),
             ("Publication Date", parsed.date?.text ?? "", ["date", "year", "month", "day"]),
@@ -90,7 +108,7 @@ struct ReferenceInspector: View {
             ("Publisher", parsed.publisher ?? "", ["publisher"]),
             ("Keywords", parsed.keywords.joined(separator: ", "), ["keywords"]),
             ("Abstract", parsed.abstract ?? "", ["abstract"]),
-        ].filter { !$0.1.isEmpty }
+        ].filter { !$0.1.isEmpty } + commonFields
         var represented = Set(readable.flatMap(\.2))
         if parsed.title != nil { represented.insert("title") }
         if !parsed.authors.isEmpty { represented.insert("author") }
@@ -237,6 +255,58 @@ struct ReferenceInspector: View {
                 }
             }
         }
+    }
+}
+
+private struct InspectorTitle: View {
+    let title: String
+    @State private var isExpanded = false
+    @State private var collapsedHeight: CGFloat = 0
+    @State private var fullHeight: CGFloat = 0
+
+    private var canToggle: Bool { isExpanded || (collapsedHeight > 0 && fullHeight > collapsedHeight) }
+    private var toggleLabel: String { isExpanded ? "Collapse Title" : "Show Full Title" }
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            content
+            ScrollView { content }
+        }
+    }
+
+    private var content: some View {
+        titleText(lineLimit: isExpanded ? nil : 2)
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(alignment: .topLeading) {
+                ZStack(alignment: .topLeading) {
+                    titleText(lineLimit: 2)
+                        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { collapsedHeight = $0 }
+                    titleText(lineLimit: nil)
+                        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { fullHeight = $0 }
+                }
+                .hidden()
+                .accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+            .simultaneousGesture(TapGesture().onEnded { toggle() })
+            .accessibilityActions {
+                if canToggle { Button(toggleLabel, action: toggle) }
+            }
+            .help(canToggle ? toggleLabel : title)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 4)
+    }
+
+    private func titleText(lineLimit: Int?) -> some View {
+        Text(title)
+            .font(.title3.weight(.semibold))
+            .lineLimit(lineLimit)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func toggle() {
+        if canToggle { isExpanded.toggle() }
     }
 }
 
