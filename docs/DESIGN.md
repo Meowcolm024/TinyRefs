@@ -114,6 +114,8 @@ Click the toolbar's magnifying glass or press **Command-F** to expand and focus 
 
 **Command-O** opens an existing library in the current window. **Command-Shift-O** opens it in a new window. Choose either the library folder or its `library.sqlite` file. TinyRefs creates the default library on first launch. Use **File → New Library** to choose a parent folder and name for a custom library. If that name is already in use at the chosen location, creation stops.
 
+When macOS restores windows on relaunch, each library window reopens its own library. If there are no windows to restore, TinyRefs opens the default library. Closing the last window leaves TinyRefs running. Clicking its Dock icon then opens the default library.
+
 Use **Export Full Library as BibTeX** in the toolbar or the **File** menu to save all active references to a `.bib` file from any view. Use **Command-click** to select individual rows or **Shift-click** to select a range. Right-click the selection and choose **Export Selected as BibTeX** to save those entries in one file.
 
 Right-click a collection or select it and use the **File** menu to choose **Export Collection as BibTeX**. The `.bib` file contains the collection's active direct members, regardless of the current search.

@@ -24,6 +24,8 @@ struct TinyRefsApp: App {
         } defaultValue: {
             LibraryWindowLocation(url: directory, createsIfMissing: true)
         }
+        .restorationBehavior(.automatic)
+        .defaultLaunchBehavior(.presented)
         .defaultSize(width: 1190, height: 740)
         .windowToolbarStyle(.unified)
         .commands { LibraryCommands() }
@@ -55,6 +57,10 @@ private final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidBecomeActive(_ notification: Notification) {
         guard isUnbundled, let app = notification.object as? NSApplication, app.keyWindow == nil else { return }
         app.windows.first(where: { $0.isVisible && $0.canBecomeKey })?.makeKey()
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
     }
 
     @objc private func menuDidAddItem(_ notification: Notification) {
