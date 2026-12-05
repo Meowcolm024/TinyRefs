@@ -103,6 +103,27 @@ public enum ReferenceScope: Hashable, Sendable {
     case collection(UUID)
 }
 
+public struct BibliographyImportConflicts: LocalizedError, Sendable {
+    public struct Conflict: Sendable {
+        public let citationKey: String
+        public let existing: BibliographicReference?
+        /// Zero-based positions in the submitted batch.
+        public let incomingIndices: [Int]
+    }
+
+    public let conflicts: [Conflict]
+
+    public var errorDescription: String? {
+        conflicts.map { conflict in
+            let key = conflict.citationKey.debugDescription
+            if let existing = conflict.existing {
+                return "Citation key \(key) is already used by reference \(existing.id.databaseKey)."
+            }
+            return "Citation key \(key) occurs more than once in the import."
+        }.joined(separator: "\n")
+    }
+}
+
 public enum LibraryError: LocalizedError, Equatable, Sendable {
     case invalidLibraryLocation(URL)
     case libraryLocationExists(URL)

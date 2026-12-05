@@ -674,7 +674,7 @@ private struct ReassignEditorSheet: View {
     }
 }
 
-private struct EditorButtons: View {
+struct EditorButtons: View {
     let action: String
     let working: Bool
     let enabled: Bool

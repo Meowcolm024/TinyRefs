@@ -310,23 +310,22 @@ extension LibraryWindowModel {
     }
 
     func handleFiles(_ urls: [URL], for picker: LibraryFilePicker) {
+        if case .importBibliography(let scope) = picker {
+            importBibliographies(urls, into: scope.collectionID)
+            return
+        }
+        guard case .attach(let id) = picker else { return }
         run { store in
             for url in urls {
                 let accessed = url.startAccessingSecurityScopedResource()
                 defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-                switch picker {
-                case .importBibliography(let scope):
-                    let data = try await Task.detached { try Data(contentsOf: url) }.value
-                    try await store.importBibLaTeX(data, into: scope.collectionID)
-                case .attach(let id):
-                    try await store.attachFile(at: url, to: id)
-                }
+                try await store.attachFile(at: url, to: id)
             }
         }
     }
 
     func dropBibliographies(_ urls: [URL], in scope: ReferenceScope) -> Bool {
-        guard !working, scope.allowsImport, !urls.isEmpty,
+        guard !working, bibliographyImport == nil, scope.allowsImport, !urls.isEmpty,
               urls.allSatisfy({ $0.isFileURL && $0.pathExtension.lowercased() == "bib" }) else { return false }
         handleFiles(urls, for: .importBibliography(scope))
         return true

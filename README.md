@@ -5,44 +5,36 @@
 TinyRefs is a lightweight macOS app for organizing references, bibliographies,
 and PDF attachments. It includes a command-line tool and is a work in progress.
 
-## Features
+## macOS app
 
 - Create, edit, and search references in a native macOS interface.
 - Organize references into nested collections with drag and drop.
 - Import `.bib` files and export selected references, collections, or full libraries.
 - Attach files, preview them with Quick Look, and open PDFs in Preview.
-- Work with multiple local libraries from the app or the `tinyrefs` CLI.
+- Open and manage multiple local libraries.
 - Create a standalone copy of the current library with **File → Back Up Library…**.
   Open the backup folder with **File → Open Library…**.
 
-## How it works
+### Import conflicts
 
-The SwiftUI app and CLI share a local library at
-`~/Library/Application Support/TinyRefs` by default. SQLite stores references
-and collections, while managed copies of attached files live in `attachments/`.
-The app opens PDFs in Preview. A Rust library reads and writes BibLaTeX
-(`.bib`) files and preserves custom fields during import and export.
+When a bibliography import contains duplicate citation keys, the app opens a
+sheet with reference previews. You can rename or skip incoming entries before
+saving the batch. Renaming edits the entry's key. BibLaTeX fields such as
+`crossref` retain their source values.
 
-## Build
-
-TinyRefs runs on macOS 26 or later. To build it, use Swift 6.4 or later,
-a macOS 26 or later SDK, and a Rust toolchain that supports the 2024 edition.
+### Build and launch
 
 ```sh
 make bundle
 open .build/TinyRefs.app
 ```
 
-`make bundle` builds and locally signs the release app. `make cli` builds the
-release CLI at `.build/release/tinyrefs`. Run `make build` for a debug build,
-`make test` to run the Rust and Swift tests, or `make clean` to remove build
-outputs, including the app bundle. SwiftPM also clears custom files and caches
-placed in `.build`.
+`make bundle` builds and locally signs the release app.
 
-## CLI usage
+## Command-line tool
 
-Build the CLI, then import an existing bibliography, search the library, or
-export it to a new file.
+`make cli` builds the release CLI at `.build/release/tinyrefs`. Use it to
+import a bibliography, search the library, or export references.
 
 ```sh
 make cli
@@ -63,3 +55,27 @@ name of an existing collection.
 "$tinyrefs" query --ids Haskell | "$tinyrefs" collection add --ids-from - "Reading List"
 "$tinyrefs" query --json Haskell
 ```
+
+### Import conflicts
+
+A CLI import with duplicate citation keys reports all conflicting keys to
+stderr and exits with an error before saving any entries. When a key belongs
+to a stored reference, the diagnostic includes its UUID.
+
+## Library storage
+
+The SwiftUI app and CLI share a local library at
+`~/Library/Application Support/TinyRefs` by default. SQLite stores references
+and collections, while managed copies of attached files live in `attachments/`.
+A Rust library reads and writes BibLaTeX (`.bib`) files and preserves custom
+fields during import and export.
+
+## Development
+
+TinyRefs runs on macOS 26 or later. Building requires Swift 6.4 or later,
+a macOS 26 or later SDK, and a Rust toolchain that supports the 2024 edition.
+
+- `make build` creates a debug build.
+- `make test` runs the Rust and Swift tests.
+- `make clean` removes build outputs, including the app bundle. SwiftPM also
+  clears custom files and caches placed in `.build`.

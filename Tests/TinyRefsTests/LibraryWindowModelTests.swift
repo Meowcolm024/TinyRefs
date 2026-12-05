@@ -712,6 +712,53 @@ func newReferenceAppearsSelectedInUnfiledItems(fromBibTeX: Bool) async throws {
     }
 }
 
+@Test func bibliographyConflictReviewCancelsOrCommitsTheWholeBatch() async throws {
+    try await withTemporaryLibrary { @MainActor library, directory in
+        let original = try await library.createReference(.init(citationKey: "Shared", entryType: "book"))
+        let collection = try await library.createCollection(named: "Reading")
+        let first = directory.appendingPathComponent("first.bib")
+        let second = directory.appendingPathComponent("second.bib")
+        try Data("@book{Shared, custom={Preserve me}} @book{Unique,}".utf8).write(to: first)
+        try Data("@book{Shared-2,} @article{Shared, title={Another work}}".utf8).write(to: second)
+        let model = LibraryWindowModel(store: library)
+
+        try #require(model.dropBibliographies([first, second], in: .collection(collection.id)))
+        try await waitForRevision(1, in: model)
+        let initial = try #require(model.bibliographyImport)
+        #expect(initial.groups.first?.existing?.id == original.id)
+        #expect(initial.groups.first?.indices == [0, 3])
+        #expect(initial.key(at: 0) == "Shared-3")
+        #expect(initial.key(at: 3) == "Shared-4")
+        model.bibliographyImport = nil
+        #expect(try await library.references(in: .library) == [original])
+
+        try #require(model.dropBibliographies([first, second], in: .collection(collection.id)))
+        try await waitForRevision(2, in: model)
+        let draft = try #require(model.bibliographyImport)
+        draft.keys[0] = "Unique"
+        #expect(draft.issues[0] != nil)
+        draft.keys[0] = "Renamed"
+        draft.skipped.insert(3)
+        #expect(draft.issues.isEmpty)
+
+        // Another writer claims the edited key before confirmation.
+        let concurrent = try await library.createReference(.init(citationKey: "Renamed", entryType: "book"))
+        await model.finishBibliographyImport(draft)
+        #expect(model.bibliographyImport === draft)
+        #expect(draft.groups.contains { $0.existing?.id == concurrent.id })
+        #expect(draft.issues[0] != nil)
+        #expect(try await library.references(in: .collection(collection.id)).isEmpty)
+
+        draft.keys[0] = "Final"
+        await model.finishBibliographyImport(draft)
+        #expect(model.bibliographyImport == nil)
+        let imported = try await library.references(in: .collection(collection.id))
+        #expect(imported.map(\.metadata.citationKey) == ["Final", "Shared-2", "Unique"])
+        #expect(imported.first?.metadata.fields["custom"] == "{Preserve me}")
+        #expect(try await library.reference(id: original.id) == original)
+    }
+}
+
 @MainActor
 private func waitForRevision(_ revision: Int, in model: LibraryWindowModel) async throws {
     let clock = ContinuousClock()

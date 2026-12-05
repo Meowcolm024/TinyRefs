@@ -34,6 +34,12 @@ public enum BibLaTeX {
         return try JSONDecoder().decode([ReferenceMetadata].self, from: Data(json.utf8))
     }
 
+    /// Parses import candidates in source order, preserving repeated citation keys for review.
+    public static func importCandidates(from data: Data) throws -> [ReferenceMetadata] {
+        let json = try call(tinyrefs_biblatex_parse_import, with: data)
+        return try JSONDecoder().decode([ReferenceMetadata].self, from: Data(json.utf8))
+    }
+
     /// Adds Rust-decoded fields to reference JSON without changing the stored expressions.
     public static func structuredJSON(for references: [ReferenceMetadata]) throws -> String {
         try call(tinyrefs_biblatex_describe, with: JSONEncoder().encode(references))

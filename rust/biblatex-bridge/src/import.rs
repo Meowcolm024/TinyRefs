@@ -5,6 +5,13 @@ use biblatex::{Field, RawBibliography, RawChunk};
 use crate::reference::Reference;
 
 pub(crate) fn parse(source: &str) -> Result<Vec<Reference>, String> {
+    parse_entries(source, false)
+}
+
+pub(crate) fn parse_entries(
+    source: &str,
+    allow_duplicate_keys: bool,
+) -> Result<Vec<Reference>, String> {
     let bibliography = parse_raw(source)?;
     let macros: HashMap<_, _> = bibliography
         .abbreviations
@@ -27,7 +34,7 @@ pub(crate) fn parse(source: &str) -> Result<Vec<Reference>, String> {
                 entry.v.key.span.start
             ));
         }
-        if !keys.insert(key) {
+        if !allow_duplicate_keys && !keys.insert(key) {
             return Err(format!("Duplicate citation key {key:?}."));
         }
 

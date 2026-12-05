@@ -35,7 +35,8 @@ struct ImportCommand: AsyncParsableCommand {
         } else {
             collectionID = nil
         }
-        let imported = try await library.importBibLaTeX(data, into: collectionID)
+        let entries = try BibLaTeX.importCandidates(from: data)
+        let imported = try await library.importReferences(entries, into: collectionID)
         for reference in imported {
             print(displayID(reference.id))
         }

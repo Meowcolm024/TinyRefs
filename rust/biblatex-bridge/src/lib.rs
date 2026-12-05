@@ -57,6 +57,26 @@ pub unsafe extern "C" fn tinyrefs_biblatex_parse(input: *const u8, len: usize) -
     }
 }
 
+/// Returns owned UTF-8 reference JSON (including repeated keys) or a diagnostic.
+/// Free it with tinyrefs_biblatex_free.
+/// # Safety
+/// For nonzero len, input must point to len initialized bytes in a single
+/// allocation, readable and unchanged for the duration of the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tinyrefs_biblatex_parse_import(
+    input: *const u8,
+    len: usize,
+) -> BridgeResult {
+    // SAFETY: The caller guarantees the buffer is readable for the call.
+    unsafe {
+        invoke(input, len, |source| {
+            let entries = import::parse_entries(source, true)
+                .map_err(|message| (Status::ParseError, message))?;
+            encode_json(&entries)
+        })
+    }
+}
+
 /// Returns enriched UTF-8 reference JSON or a diagnostic. Free it with tinyrefs_biblatex_free.
 ///
 /// # Safety

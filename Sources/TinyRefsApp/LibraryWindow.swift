@@ -112,6 +112,9 @@ private struct LibraryBrowser: View {
         .sheet(item: $model.editor) { editor in
             LibraryEditorSheet(model: model, editor: editor)
         }
+        .sheet(item: $model.bibliographyImport) { draft in
+            BibliographyImportSheet(model: model, draft: draft)
+        }
         .alert(model.confirmation?.title ?? "Confirm", isPresented: Binding(
             get: { model.confirmation != nil }, set: { if !$0 { model.confirmation = nil } }
         ), presenting: model.confirmation) { confirmation in

@@ -13,6 +13,12 @@ public protocol ReferenceStore: ReferenceReader {
     /// Imports one UTF-8 bibliography and assigns optional memberships in one transaction.
     @discardableResult
     func importBibLaTeX(_ data: Data, into collectionID: UUID?) async throws -> [BibliographicReference]
+    /// Imports parsed candidates transactionally, reporting every key conflict before inserting.
+    @discardableResult
+    func importReferences(_ entries: [ReferenceMetadata], into collectionID: UUID?) async throws
+        -> [BibliographicReference]
+    /// Includes keys reserved by references in Trash.
+    func citationKeys() async throws -> [String]
     @discardableResult
     func createReference(_ metadata: ReferenceMetadata) async throws -> BibliographicReference
     /// Replaces the metadata and all fields of an active reference in one transaction.

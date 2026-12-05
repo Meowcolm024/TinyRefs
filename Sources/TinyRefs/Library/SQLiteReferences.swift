@@ -77,8 +77,42 @@ extension SQLiteLibrary {
         into collectionID: UUID? = nil
     ) async throws -> [BibliographicReference] {
         let entries = try BibLaTeX.references(from: data)
+        do {
+            return try await importReferences(entries, into: collectionID)
+        } catch let error as BibliographyImportConflicts {
+            guard let first = error.conflicts.first else { throw error }
+            throw LibraryError.duplicateCitationKey(first.citationKey)
+        }
+    }
+
+    public func citationKeys() async throws -> [String] {
+        try await database.read { db in
+            try ReferenceRow.select(ReferenceRow.CodingKeys.citationKey, as: String.self).fetchAll(db)
+        }
+    }
+
+    @discardableResult
+    public func importReferences(
+        _ entries: [ReferenceMetadata],
+        into collectionID: UUID? = nil
+    ) async throws -> [BibliographicReference] {
         return try await database.write { db in
             if let collectionID { _ = try Self.requireCollection(collectionID, in: db) }
+            // Match SQLite's BINARY collation, including canonically equivalent Unicode keys.
+            let keys = entries.map { Data($0.citationKey.utf8) }
+            let indices = Dictionary(grouping: entries.indices, by: { keys[$0] })
+            let conflicts = try entries.indices.compactMap { index -> BibliographyImportConflicts.Conflict? in
+                guard let matches = indices[keys[index]], matches.first == index else { return nil }
+                let key = entries[index].citationKey
+                let existing = try ReferenceRow.filter(ReferenceRow.CodingKeys.citationKey == key)
+                    .including(all: ReferenceRow.fields)
+                    .asRequest(of: ReferenceWithFields.self)
+                    .fetchOne(db)?.bibliographicReference
+                guard existing != nil || matches.count > 1 else { return nil }
+                return .init(citationKey: key, existing: existing, incomingIndices: matches)
+            }
+            guard conflicts.isEmpty else { throw BibliographyImportConflicts(conflicts: conflicts) }
+            _ = try BibLaTeX.serialize(entries)
             return try entries.map { metadata in
                 let reference = try Self.insertReference(metadata, in: db)
                 if let collectionID {

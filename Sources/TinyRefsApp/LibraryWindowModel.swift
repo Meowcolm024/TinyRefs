@@ -42,6 +42,7 @@ final class LibraryWindowModel {
     var previewableReferences: Set<UUID> = []
     var notice: WindowNotice?
     var editor: LibraryEditor?
+    var bibliographyImport: BibliographyImport?
     var confirmation: LibraryConfirmation?
     var filePicker: LibraryFilePicker?
     var bibliographyDocument: BibliographyDocument?
@@ -59,7 +60,8 @@ final class LibraryWindowModel {
     init(store: (any LibraryStore)? = nil) { self.store = store }
 
     var canOpenLibrary: Bool {
-        !working && editor == nil && confirmation == nil && bibliographyDocument == nil && filePicker == nil
+        !working && editor == nil && bibliographyImport == nil && confirmation == nil
+            && bibliographyDocument == nil && filePicker == nil
     }
     var canBackUpLibrary: Bool { store is SQLiteLibrary && canOpenLibrary }
     var canExportBibliography: Bool { store != nil && !working && bibliographyDocument == nil }

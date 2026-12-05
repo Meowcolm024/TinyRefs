@@ -28,6 +28,14 @@ typedef struct {
 TinyRefsBibLaTeXResult tinyrefs_biblatex_parse(const uint8_t * _Nullable input, size_t len);
 
 /*
+ * Borrows len readable bytes for the duration of the call. A null input is
+ * accepted for len == 0. Returns UTF-8 reference JSON in source order, including
+ * repeated citation keys, or a UTF-8 diagnostic. The bytes are read-only and
+ * have no NUL terminator. Release the result once using tinyrefs_biblatex_free.
+ */
+TinyRefsBibLaTeXResult tinyrefs_biblatex_parse_import(const uint8_t * _Nullable input, size_t len);
+
+/*
  * Borrows len readable bytes of UTF-8 reference JSON for the duration of the
  * call. A null input is accepted for len == 0 and reports invalid JSON.
  * Returns UTF-8 JSON with a structured object per reference, or a UTF-8

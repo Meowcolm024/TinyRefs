@@ -127,6 +127,35 @@ import Testing
     }
 }
 
+@Test func importReportsEveryConflictWithStoredIdentityWhereAvailable() async throws {
+    try await withTemporaryLibrary { library, _ in
+        let active = try await library.createReference(.init(citationKey: "Active", entryType: "book"))
+        let reserved = try await library.createReference(.init(citationKey: "Reserved", entryType: "book"))
+        try await library.moveReferenceToTrash(id: reserved.id)
+        let collection = try await library.createCollection(named: "Reading")
+        let entries = try BibLaTeX.importCandidates(from: Data("""
+            @article{Fresh,}
+            @book{Reserved,}
+            @book{Repeated, title={First}}
+            @article{Repeated, title={Second}}
+            @book{Active,}
+            @article{Active,}
+            """.utf8))
+
+        do {
+            try await library.importReferences(entries, into: collection.id)
+            Issue.record("Expected the import to report conflicts")
+        } catch let error as BibliographyImportConflicts {
+            #expect(error.conflicts.map(\.citationKey) == ["Reserved", "Repeated", "Active"])
+            #expect(error.conflicts.map { $0.existing?.id } == [reserved.id, nil, active.id])
+            #expect(error.conflicts.map(\.incomingIndices) == [[1], [2, 3], [4, 5]])
+        }
+        #expect(try await library.references(in: .library) == [active])
+        #expect(try await library.references(in: .collection(collection.id)).isEmpty)
+        #expect(Set(try await library.citationKeys()) == ["Active", "Reserved"])
+    }
+}
+
 @Test func invalidBibLaTeXMetadataCannotBeCreatedOrSaved() async throws {
     try await withTemporaryLibrary { library, _ in
         let valid = ReferenceMetadata(citationKey: "SystemT", entryType: "book", fields: ["title": "{System T}"])
