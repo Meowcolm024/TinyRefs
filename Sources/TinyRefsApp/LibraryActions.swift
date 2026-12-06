@@ -6,7 +6,7 @@ import TinyRefs
 import UniformTypeIdentifiers
 
 enum LibraryEditor: Identifiable {
-    case newReference
+    case newReference(prefilledBibTeX: String = "")
     case editReference(BibliographicReference)
     case newCollection(UUID?)
     case renameCollection(LibraryCollection)
@@ -186,6 +186,16 @@ extension LibraryWindowModel {
                 try Data(text.utf8).write(to: destination, options: .atomic)
             }.value
         } catch { report(error) }
+    }
+
+    func importFromClipboard(_ pasteboard: NSPasteboard = .general) {
+        guard canImportFromClipboard else { return }
+        guard let text = pasteboard.string(forType: .string),
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            report(WindowError.emptyBibliographyClipboard)
+            return
+        }
+        editor = .newReference(prefilledBibTeX: text)
     }
 
     func createReference(fromBibTeX source: String) async throws {

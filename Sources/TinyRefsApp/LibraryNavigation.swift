@@ -214,7 +214,7 @@ struct ReferenceTable: View {
 
     @ViewBuilder
     private var emptyAreaMenu: some View {
-        Button("New Reference…") { model.editor = .newReference }
+        Button("New Reference…") { model.editor = .newReference() }
         Button("Import…") { model.filePicker = .importBibliography(model.tableScope) }
             .disabled(!model.tableScope.allowsImport)
     }

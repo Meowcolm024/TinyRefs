@@ -50,11 +50,14 @@ as UUIDs to another command or read as JSON. Replace `Reading List` with the
 name of an existing collection.
 
 ```sh
-"$tinyrefs" import --json - < references.bib
+"$tinyrefs" import --preview - < references.bib
 "$tinyrefs" query --ids Haskell | "$tinyrefs" export --ids-from - -
 "$tinyrefs" query --ids Haskell | "$tinyrefs" collection add --ids-from - "Reading List"
 "$tinyrefs" query --json Haskell
 ```
+
+Use `import --json` to load a JSON file produced by `export --json` or
+`import --preview`. Combine `--json` and `--preview` to preview JSON input.
 
 ### Import conflicts
 

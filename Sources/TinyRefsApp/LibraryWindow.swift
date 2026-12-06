@@ -137,7 +137,7 @@ private struct LibraryBrowser: View {
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItemGroup {
-            Button("New Reference", systemImage: "plus") { model.editor = .newReference }
+            Button("New Reference", systemImage: "plus") { model.editor = .newReference() }
                 .help("New Reference")
                 .disabled(model.working)
             Button("Import Bibliography", systemImage: "square.and.arrow.down") {
@@ -355,8 +355,20 @@ struct LibraryCommands: Commands {
     @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
+        CommandGroup(replacing: .appInfo) {
+            Button("About TinyRefs") {
+                let layout = NSMutableParagraphStyle()
+                layout.alignment = .center
+                let introduction = NSAttributedString(
+                    string: "A lightweight reference manager for macOS.",
+                    attributes: [.paragraphStyle: layout, .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
+                                 .foregroundColor: NSColor.labelColor]
+                )
+                NSApplication.shared.orderFrontStandardAboutPanel(options: [.credits: introduction])
+            }
+        }
         CommandGroup(after: .newItem) {
-            Button("New Reference…", systemImage: "plus") { model?.editor = .newReference }
+            Button("New Reference…", systemImage: "plus") { model?.editor = .newReference() }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
                 .disabled(model == nil || model?.working == true)
             Button("New Collection…", systemImage: "folder.badge.plus") {
@@ -380,6 +392,11 @@ struct LibraryCommands: Commands {
             }
             .keyboardShortcut("i", modifiers: .command)
             .disabled(model?.tableScope.allowsImport != true || model?.working == true)
+            Button("Import from Clipboard…", systemImage: "clipboard") {
+                model?.importFromClipboard()
+            }
+            .keyboardShortcut("i", modifiers: [.command, .shift])
+            .disabled(model?.canImportFromClipboard != true)
             Button("Export…", systemImage: "square.and.arrow.up") {
                 model?.showBibliographyExporter()
             }

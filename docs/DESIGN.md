@@ -122,6 +122,8 @@ Right-click a collection or selected references to open the same dialog with the
 
 In **New Reference**, use **BibTeX** to paste or type a single entry, or use **Fields** to enter its citation key, entry type, and metadata in the reference editor. The new reference appears in **Unfiled Items**.
 
+**File → Import from Clipboard…** (**Shift-Command-I**) opens **New Reference** with the clipboard text filled in on the **BibTeX** tab. Review the text and choose **Create** to save the reference.
+
 **Edit Reference** presents a table of BibTeX fields with inline editing and controls to add or remove fields. Authors and keywords open in list editors. Use **Edit as BibTeX** from the field’s context menu to edit the full expression directly.
 
 In either reference editor, choose a common entry type from the **Entry Type** dropdown or type a custom one.
@@ -181,7 +183,8 @@ Commands identify references and attachments by UUID. Collection commands use ex
 | Command | Behavior |
 | --- | --- |
 | `import <file> [--collection <name>]` | Import a `.bib` file or use `-` for stdin. Import the entire input in one transaction and print one new reference UUID per line. |
-| `import <file> --json` | Print a JSON preview without opening the library. Accepts `-` for stdin. |
+| `import --json <file> [--collection <name>]` | Import reference metadata in the format produced by `export --json`. Use `-` for stdin. |
+| `import --preview [--json] <file>` | Print a JSON preview of BibLaTeX or JSON input without opening the library. Use `-` for stdin. |
 | `export [<file>] [--collection <name> or --ids-from <file>]` | Export active references as BibLaTeX. Print to stdout when the destination is omitted or is `-`. Write named destinations atomically. |
 | `export --json` | Apply the same selection and destination options and emit the metadata JSON format used by the import preview. |
 | `query [<text>]` | List references or search by citation key and bibliographic fields. Print tab-separated UUID, citation key, entry type, and title when available. |

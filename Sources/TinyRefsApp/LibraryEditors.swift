@@ -8,8 +8,8 @@ struct LibraryEditorSheet: View {
 
     var body: some View {
         switch editor {
-        case .newReference:
-            ReferenceEditorSheet(model: model)
+        case .newReference(let prefilledBibTeX):
+            ReferenceEditorSheet(model: model, prefilledBibTeX: prefilledBibTeX)
         case .editReference(let reference):
             ReferenceEditorSheet(model: model, reference: reference)
         case .newCollection(let parent):
@@ -147,7 +147,7 @@ private struct ReferenceEditorSheet: View {
     let reference: BibliographicReference?
     @Environment(\.dismiss) private var dismiss
     @State private var inputMethod: InputMethod = .bibTeX
-    @State private var source = ""
+    @State private var source: String
     @State private var key: String
     @State private var entryType: String
     @State private var fields: [Field]
@@ -156,9 +156,10 @@ private struct ReferenceEditorSheet: View {
     @State private var error: String?
     @FocusState private var focusedCell: Cell?
 
-    init(model: LibraryWindowModel, reference: BibliographicReference? = nil) {
+    init(model: LibraryWindowModel, reference: BibliographicReference? = nil, prefilledBibTeX: String = "") {
         self.model = model
         self.reference = reference
+        _source = State(initialValue: prefilledBibTeX)
         _key = State(initialValue: reference?.metadata.citationKey ?? "")
         _entryType = State(initialValue: reference?.metadata.entryType ?? "misc")
         if let stored = reference?.metadata.fields {

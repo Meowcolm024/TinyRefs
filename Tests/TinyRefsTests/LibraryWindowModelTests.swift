@@ -117,7 +117,7 @@ import TinyRefs
         #expect(!model.opening && !model.working)
         #expect(model.revision == 0)
 
-        model.editor = .newReference
+        model.editor = .newReference()
         await model.openLibrary(at: destination, createIfMissing: true)
         #expect(model.store == nil)
         #expect(model.startupError != nil)
@@ -199,6 +199,33 @@ import TinyRefs
         #expect(try await library.reference(id: reference.id) == reference)
         #expect(!model.working)
         #expect(model.revision == 1)
+    }
+}
+
+@Test func clipboardImportPrefillsNewReferenceWithoutSavingIt() async throws {
+    try await withTemporaryLibrary { @MainActor library, _ in
+        let model = LibraryWindowModel(store: library)
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        try #require(pasteboard.setString(" \n", forType: .string))
+        model.importFromClipboard(pasteboard)
+        #expect(model.editor == nil)
+        #expect(model.notice?.message == "The clipboard has no text to import.")
+        model.notice = nil
+
+        let text = "  @book{Clipboard, title={Review before saving}}\n"
+        pasteboard.clearContents()
+        try #require(pasteboard.setString(text, forType: .string))
+        model.importFromClipboard(pasteboard)
+        guard case .newReference(let source) = model.editor else {
+            Issue.record("Expected a new reference draft from the clipboard.")
+            return
+        }
+        #expect(source == text)
+        #expect(try await library.references(in: .library).isEmpty)
+
+        try await model.createReference(fromBibTeX: source)
+        #expect(try await library.references(in: .unfiled).map(\.metadata.citationKey) == ["Clipboard"])
     }
 }
 

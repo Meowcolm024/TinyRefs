@@ -64,6 +64,7 @@ final class LibraryWindowModel {
     }
     var canBackUpLibrary: Bool { store is SQLiteLibrary && canOpenLibrary }
     var canExportBibliography: Bool { store != nil && canOpenLibrary }
+    var canImportFromClipboard: Bool { store != nil && canOpenLibrary }
     var selectedCollection: LibraryCollection? {
         guard let id = tableScope.collectionID else { return nil }
         return collections.first(where: { $0.id == id })
@@ -244,6 +245,7 @@ enum WindowError: LocalizedError {
     case libraryUnavailable, libraryBusy, invalidLibraryName
     case duplicateField(String), incompleteField, expectedSingleReference, noAvailablePDF, cannotOpen(String)
     case cannotCopyBibliography
+    case emptyBibliographyClipboard
 
     var errorDescription: String? {
         switch self {
@@ -256,6 +258,7 @@ enum WindowError: LocalizedError {
         case .noAvailablePDF: "The reference has no available PDF."
         case .cannotOpen(let name): "macOS could not open '\(name)'."
         case .cannotCopyBibliography: "macOS could not copy the bibliography to the clipboard."
+        case .emptyBibliographyClipboard: "The clipboard has no text to import."
         }
     }
 }

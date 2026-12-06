@@ -5,29 +5,40 @@ import TinyRefs
 struct ImportCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "import",
-        abstract: "Import a BibLaTeX file into the library."
+        abstract: "Import BibLaTeX or JSON reference metadata into the library."
     )
 
     @OptionGroup var databaseOptions: DatabaseOptions
-    @Argument(help: "The UTF-8 bibliography file. Use '-' for stdin.", completion: .file(extensions: ["bib"]))
+    @Argument(help: "The bibliography file. Use '-' for stdin.", completion: .file(extensions: ["bib", "json"]))
     var file: String
     @Option(help: "Add imported references to this collection.")
     var collection: String?
-    @Flag(help: "Print a JSON preview without saving references.")
+    @Flag(help: "Read reference metadata in the format produced by export --json.")
     var json = false
+    @Flag(help: "Print the parsed references as JSON without opening or modifying the library.")
+    var preview = false
 
     func validate() throws {
-        if json, collection != nil {
-            throw ValidationError("Choose either --json or --collection.")
+        if preview, collection != nil {
+            throw ValidationError("Choose either --preview or --collection.")
         }
     }
 
     func run() async throws {
         let data = try readCLIInput(from: file)
-        if json {
+        if preview, !json {
             print(try BibLaTeX.importJSON(from: data))
             return
         }
+
+        let entries = try json ? JSONDecoder().decode([ReferenceMetadata].self, from: data)
+            : BibLaTeX.importCandidates(from: data)
+        if preview {
+            _ = try BibLaTeX.serialize(entries)
+            print(try BibLaTeX.structuredJSON(for: entries))
+            return
+        }
+
         let library = try databaseOptions.openLibrary()
         let collectionID: UUID?
         if let collection {
@@ -35,7 +46,6 @@ struct ImportCommand: AsyncParsableCommand {
         } else {
             collectionID = nil
         }
-        let entries = try BibLaTeX.importCandidates(from: data)
         let imported = try await library.importReferences(entries, into: collectionID)
         for reference in imported {
             print(displayID(reference.id))
