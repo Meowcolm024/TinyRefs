@@ -120,6 +120,11 @@ public struct SQLiteLibrary: ReferenceStore, CollectionStore, AttachmentStore {
                 table.primaryKey(["collection_id", "reference_id"])
             }
         }
+        migrator.registerMigration("addAttachmentOrder") { db in
+            try db.alter(table: AttachmentRow.databaseTableName) { table in
+                table.add(column: "position", .integer).notNull().defaults(to: 0)
+            }
+        }
         if let directory {
             let isLibrary = try database.read { db in
                 let tables = [ReferenceRow.databaseTableName, ReferenceFieldRow.databaseTableName,

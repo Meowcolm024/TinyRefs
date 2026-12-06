@@ -274,7 +274,7 @@ struct ReferenceInspector: View {
             if details.attachments.isEmpty {
                 Text("No attachments").foregroundStyle(.secondary)
             }
-            ForEach(details.attachments) { attachment in
+            ForEach(Array(details.attachments.enumerated()), id: \.element.id) { index, attachment in
                 let openTitle = attachment.isPDF ? "Open in Preview" : "Open in Default App"
                 HStack {
                     Button {
@@ -289,6 +289,10 @@ struct ReferenceInspector: View {
                     Menu {
                         Button(openTitle) { model.openAttachment(attachment) }
                         if details.reference.trashedAt == nil {
+                            Button("Move Up") { model.moveAttachment(attachment, direction: .up) }
+                                .disabled(model.working || index == 0)
+                            Button("Move Down") { model.moveAttachment(attachment, direction: .down) }
+                                .disabled(model.working || index + 1 == details.attachments.count)
                             Button("Reassign Attachment…") { model.editor = .reassign(attachment) }.disabled(model.working)
                             Button("Remove Attachment…", role: .destructive) { model.confirmation = .detach(attachment) }
                                 .disabled(model.working)

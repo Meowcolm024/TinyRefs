@@ -380,11 +380,11 @@ extension LibraryWindowModel {
 
     func quickLookAttachment(for request: DetailsRequest) async throws -> URL? {
         guard request == detailsRequest, let id = request.id, let store else { return nil }
-        do {
-            return try await store.attachmentFile(for: id, attachmentID: nil)
-        } catch LibraryError.noAvailableAttachments {
-            return nil
-        }
+        return try await firstAvailableAttachment(for: id, in: store)
+    }
+
+    func moveAttachment(_ attachment: AttachmentRecord, direction: AttachmentMoveDirection) {
+        run { try await $0.moveAttachment(id: attachment.id, direction: direction) }
     }
 
     func openAttachment(_ attachment: AttachmentRecord) {
@@ -401,17 +401,18 @@ extension LibraryWindowModel {
         }
     }
 
-    func openPDFInPreview(for reference: BibliographicReference, showInspectorIfNoPDF: Bool = false) {
+    func openPreferredAttachment(for reference: BibliographicReference, showInspectorIfUnavailable: Bool = false) {
         guard let store else { return }
         Task {
             do {
-                if let url = try await firstAvailablePDF(for: reference.id, in: store) {
-                    try await openInPreview(url)
-                } else if showInspectorIfNoPDF {
-                    showsInspector = true
-                } else {
-                    throw WindowError.noAvailablePDF
+                guard let url = try await firstAvailableAttachment(for: reference.id, in: store) else {
+                    if showInspectorIfUnavailable {
+                        showsInspector = true
+                        return
+                    }
+                    throw LibraryError.noAvailableAttachments(reference.id)
                 }
+                guard NSWorkspace.shared.open(url) else { throw WindowError.cannotOpen(url.lastPathComponent) }
             } catch {
                 showsInspector = true
                 report(error)
@@ -419,22 +420,20 @@ extension LibraryWindowModel {
         }
     }
 
-    func refreshPDFAvailability(for id: UUID) async {
+    func refreshAttachmentAvailability(for id: UUID) async {
         guard let store else { return }
         let requestedRevision = revision
         let available: Bool
         do {
-            available = try await firstAvailablePDF(for: id, in: store) != nil
-        } catch LibraryError.missingAttachmentFile {
-            available = false
+            available = try await firstAvailableAttachment(for: id, in: store) != nil
         } catch {
             guard !Task.isCancelled, requestedRevision == revision else { return }
             Logger(subsystem: "org.tinyrefs.app", category: "Attachments")
-                .debug("Could not check PDF availability: \(error.localizedDescription)")
+                .debug("Could not check attachment availability: \(error.localizedDescription)")
             available = false
         }
         guard !Task.isCancelled, requestedRevision == revision else { return }
-        if available { previewableReferences.insert(id) } else { previewableReferences.remove(id) }
+        if available { openableReferences.insert(id) } else { openableReferences.remove(id) }
     }
 
     func copyCitationKey(_ reference: BibliographicReference) {
@@ -461,18 +460,12 @@ extension AttachmentRecord {
 }
 
 @MainActor
-private func firstAvailablePDF(for referenceID: UUID, in store: any LibraryStore) async throws -> URL? {
-    let attachments = try await store.attachments(for: referenceID).filter(\.isPDF)
-    var firstMissingFilename: String?
-    for attachment in attachments {
-        do {
-            return try await store.attachmentFile(for: referenceID, attachmentID: attachment.id)
-        } catch LibraryError.missingAttachmentFile(let filename) {
-            firstMissingFilename = firstMissingFilename ?? filename
-        }
+private func firstAvailableAttachment(for referenceID: UUID, in store: any LibraryStore) async throws -> URL? {
+    do {
+        return try await store.attachmentFile(for: referenceID, attachmentID: nil)
+    } catch LibraryError.noAvailableAttachments {
+        return nil
     }
-    if let firstMissingFilename { throw LibraryError.missingAttachmentFile(firstMissingFilename) }
-    return nil
 }
 
 @MainActor

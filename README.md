@@ -10,7 +10,7 @@ and PDF attachments. It includes a command-line tool and is a work in progress.
 - Create, edit, and search references in a native macOS interface.
 - Organize references into nested collections with drag and drop.
 - Import `.bib` files and export selected references, collections, or full libraries.
-- Attach files, preview them with Quick Look, and open PDFs in Preview.
+- Order attachments, preview them with Quick Look, and open them in their default apps.
 - Open and manage multiple local libraries.
 - Create a standalone copy of the current library with **File → Back Up Library…**.
   Open the backup folder with **File → Open Library…**.

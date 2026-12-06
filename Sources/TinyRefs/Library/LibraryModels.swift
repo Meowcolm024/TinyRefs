@@ -72,6 +72,10 @@ public struct CollectionMembership: Equatable, Sendable {
     }
 }
 
+public enum AttachmentMoveDirection: Sendable {
+    case up, down
+}
+
 public struct AttachmentRecord: Identifiable, Equatable, Sendable {
     public let id: UUID
     public let referenceID: UUID

@@ -39,7 +39,7 @@ final class LibraryWindowModel {
     var collections: [LibraryCollection] = []
     var tableRows: [ReferenceRow] = []
     var details: Details?
-    var previewableReferences: Set<UUID> = []
+    var openableReferences: Set<UUID> = []
     var notice: WindowNotice?
     var editor: LibraryEditor?
     var bibliographyImport: BibliographyImport?
@@ -118,7 +118,7 @@ final class LibraryWindowModel {
             tableRows = []
             tableSelection = []
             details = nil
-            previewableReferences = []
+            openableReferences = []
             revision += 1
         } catch is CancellationError {
             return
@@ -243,7 +243,7 @@ struct WindowNotice {
 
 enum WindowError: LocalizedError {
     case libraryUnavailable, libraryBusy, invalidLibraryName
-    case duplicateField(String), incompleteField, expectedSingleReference, noAvailablePDF, cannotOpen(String)
+    case duplicateField(String), incompleteField, expectedSingleReference, cannotOpen(String)
     case cannotCopyBibliography
     case emptyBibliographyClipboard
 
@@ -255,7 +255,6 @@ enum WindowError: LocalizedError {
         case .duplicateField(let name): "The field '\(name)' appears more than once."
         case .incompleteField: "Enter a name and a BibLaTeX expression for each field."
         case .expectedSingleReference: "Enter one BibTeX entry to create a reference."
-        case .noAvailablePDF: "The reference has no available PDF."
         case .cannotOpen(let name): "macOS could not open '\(name)'."
         case .cannotCopyBibliography: "macOS could not copy the bibliography to the clipboard."
         case .emptyBibliographyClipboard: "The clipboard has no text to import."

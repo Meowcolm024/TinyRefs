@@ -50,14 +50,16 @@ import TinyRefs
         let missing = try await library.attachFile(at: missingSource, to: reference.id)
         let available = try await library.attachFile(at: availableSource, to: reference.id)
         let missingURL = try await library.attachmentFile(for: reference.id, attachmentID: missing.id)
-        try FileManager.default.removeItem(at: missingURL)
         let availableURL = try await library.attachmentFile(for: reference.id, attachmentID: available.id)
-        #expect(try await model.quickLookAttachment(for: request) == availableURL)
+        #expect(try await model.quickLookAttachment(for: request) == missingURL)
 
-        try await model.perform { _ in }
+        model.moveAttachment(missing, direction: .down)
+        try await waitForRevision(1, in: model)
         #expect(try await model.quickLookAttachment(for: request) == nil)
         let currentRequest = model.detailsRequest
         #expect(try await model.quickLookAttachment(for: currentRequest) == availableURL)
+        try FileManager.default.removeItem(at: availableURL)
+        #expect(try await model.quickLookAttachment(for: currentRequest) == missingURL)
         model.tableSelection = []
         #expect(try await model.quickLookAttachment(for: currentRequest) == nil)
     }
@@ -81,7 +83,7 @@ import TinyRefs
         model.setExpanded(true, collectionID: firstCollection.id)
         await model.loadTable(model.tableQuery)
         await model.loadDetails(model.detailsRequest)
-        model.previewableReferences = [firstReference.id]
+        model.openableReferences = [firstReference.id]
         let firstRevision = model.revision
 
         await model.openLibrary(at: directory.appendingPathComponent("Missing"))
@@ -98,7 +100,7 @@ import TinyRefs
         #expect(model.tableRows.isEmpty)
         #expect(model.expandedCollections.isEmpty)
         #expect(model.details == nil)
-        #expect(model.previewableReferences.isEmpty)
+        #expect(model.openableReferences.isEmpty)
         #expect(model.revision == firstRevision + 1)
         await model.loadTable(model.tableQuery)
         #expect(model.tableRows.map(\.reference) == [secondReference])
@@ -526,7 +528,7 @@ func creatingFromBibTeXRequiresExactlyOneEntry(source: String) async throws {
     }
 }
 
-@Test func droppingFilesTracksAvailablePDFsAndDetachingRemovesTheManagedCopy() async throws {
+@Test func droppingFilesTracksAvailableAttachmentsAndDetachingRemovesTheManagedCopy() async throws {
     try await withTemporaryLibrary { @MainActor library, directory in
         let reference = try await library.createReference(.init(citationKey: "Example", entryType: "book"))
         let model = LibraryWindowModel(store: library)
@@ -540,25 +542,27 @@ func creatingFromBibTeXRequiresExactlyOneEntry(source: String) async throws {
 
         try #require(model.dropFiles([notes], on: reference))
         try await waitForRevision(1, in: model)
-        await model.refreshPDFAvailability(for: reference.id)
-        #expect(model.previewableReferences.isEmpty)
+        await model.refreshAttachmentAvailability(for: reference.id)
+        #expect(model.openableReferences == [reference.id])
 
         try #require(model.dropFiles([pdf], on: reference))
         try await waitForRevision(2, in: model)
-        await model.refreshPDFAvailability(for: reference.id)
-        #expect(model.previewableReferences == [reference.id])
+        await model.refreshAttachmentAvailability(for: reference.id)
+        #expect(model.openableReferences == [reference.id])
         let attachments = try await library.attachments(for: reference.id)
         let pdfAttachment = try #require(attachments.first(where: { $0.originalFilename == "Paper.PDF" }))
         let notesAttachment = try #require(attachments.first(where: { $0.originalFilename == "Notes.txt" }))
         let managedPDF = try await library.attachmentFile(for: reference.id, attachmentID: pdfAttachment.id)
         try FileManager.default.removeItem(at: managedPDF)
-        await model.refreshPDFAvailability(for: reference.id)
-        #expect(model.previewableReferences.isEmpty)
+        await model.refreshAttachmentAvailability(for: reference.id)
+        #expect(model.openableReferences == [reference.id])
         #expect(model.notice == nil)
 
         let managedNotes = try await library.attachmentFile(for: reference.id, attachmentID: notesAttachment.id)
         model.confirm(.detach(notesAttachment))
         try await waitForRevision(3, in: model)
+        await model.refreshAttachmentAvailability(for: reference.id)
+        #expect(model.openableReferences.isEmpty)
         #expect(try await library.attachments(for: reference.id) == [pdfAttachment])
         #expect(!FileManager.default.fileExists(atPath: managedNotes.path))
         #expect(FileManager.default.fileExists(atPath: notes.path))

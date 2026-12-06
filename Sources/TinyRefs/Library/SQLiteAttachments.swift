@@ -14,7 +14,7 @@ extension SQLiteLibrary {
             }
 
             let id = UUID()
-            let row = AttachmentRow(
+            var row = AttachmentRow(
                 id: id,
                 referenceID: referenceID,
                 relativePath: "attachments/\(id.databaseKey)/\(filename)",
@@ -24,6 +24,7 @@ extension SQLiteLibrary {
             try FileManager.default.copyItem(at: input, to: stage.appendingPathComponent(filename))
             try FileManager.default.moveItem(at: stage, to: files.attachmentDirectory(for: id))
             try db.inTransaction {
+                row.position = try Self.nextAttachmentPosition(for: referenceID, in: db)
                 try row.insert(db)
                 return .commit
             }
@@ -52,11 +53,30 @@ extension SQLiteLibrary {
                 try Self.requireActiveReference(referenceID, in: db)
                 row.referenceID = referenceID
                 try db.inTransaction {
-                    try row.update(db, columns: [AttachmentRow.CodingKeys.referenceID])
+                    row.position = try Self.nextAttachmentPosition(for: referenceID, in: db)
+                    try row.update(db, columns: [AttachmentRow.CodingKeys.referenceID, .position])
                     return .commit
                 }
             }
             return row.attachment
+        }
+    }
+
+    public func moveAttachment(id: UUID, direction: AttachmentMoveDirection) async throws {
+        try await database.write { db in
+            let row = try Self.requireAttachment(id, in: db)
+            try Self.requireActiveReference(row.referenceID, in: db)
+            var ordered = try Self.orderedAttachmentRows(for: row.referenceID, in: db)
+            guard let index = ordered.firstIndex(where: { $0.id == id }) else {
+                throw LibraryError.attachmentNotFound(id)
+            }
+            let destination = index + (direction == .up ? -1 : 1)
+            guard ordered.indices.contains(destination) else { return }
+            ordered.swapAt(index, destination)
+            for (position, var attachment) in ordered.enumerated() where attachment.position != position {
+                attachment.position = position
+                try attachment.update(db, columns: [AttachmentRow.CodingKeys.position])
+            }
         }
     }
 
@@ -80,10 +100,18 @@ extension SQLiteLibrary {
     }
 
     static func attachmentRecords(for referenceID: UUID, in db: Database) throws -> [AttachmentRecord] {
+        try orderedAttachmentRows(for: referenceID, in: db).map(\.attachment)
+    }
+
+    private static func orderedAttachmentRows(for referenceID: UUID, in db: Database) throws -> [AttachmentRow] {
         try AttachmentRow.filter(AttachmentRow.CodingKeys.referenceID == referenceID.databaseKey)
-            .order(AttachmentRow.CodingKeys.originalFilename, AttachmentRow.CodingKeys.id)
+            .order(AttachmentRow.CodingKeys.position, AttachmentRow.CodingKeys.originalFilename, AttachmentRow.CodingKeys.id)
             .fetchAll(db)
-            .map(\.attachment)
+    }
+
+    private static func nextAttachmentPosition(for referenceID: UUID, in db: Database) throws -> Int {
+        try Int.fetchOne(db, sql: "SELECT COALESCE(MAX(position), -1) + 1 FROM attachments WHERE reference_id = ?",
+                         arguments: [referenceID.databaseKey]) ?? 0
     }
 
     private static func requireAttachment(_ id: UUID, in db: Database) throws -> AttachmentRow {

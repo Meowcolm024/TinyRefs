@@ -108,7 +108,7 @@ struct ReferenceTable: View {
         Table(of: ReferenceRow.self, selection: $model.tableSelection, sortOrder: $model.tableSort) {
             TableColumn("Title", value: \.title) { row in
                 Text(row.title).lineLimit(1).help(row.title)
-                    .task(id: model.revision) { await model.refreshPDFAvailability(for: row.id) }
+                    .task(id: model.revision) { await model.refreshAttachmentAvailability(for: row.id) }
             }
             .width(min: 135, ideal: 290)
             TableColumn("Author", value: \.author) { row in
@@ -170,7 +170,7 @@ struct ReferenceTable: View {
         } primaryAction: { ids in
             if ids.count == 1, let row = rows.first(where: { ids.contains($0.id) }) {
                 model.tableSelection = [row.id]
-                model.openPDFInPreview(for: row.reference, showInspectorIfNoPDF: true)
+                model.openPreferredAttachment(for: row.reference, showInspectorIfUnavailable: true)
             }
         }
         .overlay {
@@ -371,8 +371,8 @@ struct ReferenceMenu: View {
     var body: some View {
         Button("Copy Citation Key") { model.copyCitationKey(reference) }
         Button("Copy Bibliography") { model.copyBibliography([reference]) }
-        Button("Open PDF in Preview") { model.openPDFInPreview(for: reference) }
-            .disabled(!model.previewableReferences.contains(reference.id))
+        Button("Open Attachment in Default App") { model.openPreferredAttachment(for: reference) }
+            .disabled(!model.openableReferences.contains(reference.id))
         Divider()
         if reference.trashedAt == nil {
             Button("Edit Reference…") { model.editor = .editReference(reference) }.disabled(model.working)

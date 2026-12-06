@@ -43,6 +43,55 @@ import Testing
     }
 }
 
+@Test func attachmentPriorityPersistsAndNewOrReassignedFilesGoLast() async throws {
+    try await withTemporaryLibrary { library, directory in
+        let reference = try await library.createReference(.init(citationKey: "Paper", entryType: "article"))
+        let other = try await library.createReference(.init(citationKey: "Other", entryType: "article"))
+        let sourceZ = directory.appendingPathComponent("Z.pdf")
+        let sourceA = directory.appendingPathComponent("A.txt")
+        try Data().write(to: sourceZ)
+        try Data().write(to: sourceA)
+        let first = try await library.attachFile(at: sourceZ, to: reference.id)
+        let second = try await library.attachFile(at: sourceA, to: reference.id)
+        #expect(try await library.attachments(for: reference.id) == [first, second])
+        try await library.moveAttachment(id: second.id, direction: .up)
+        try await library.moveAttachment(id: second.id, direction: .up)
+
+        let reopened = try SQLiteLibrary(existingAt: directory)
+        #expect(try await reopened.attachments(for: reference.id) == [second, first])
+        let preferred = try await reopened.attachmentFile(for: reference.id)
+        #expect(preferred.lastPathComponent == second.originalFilename)
+        let new = try await reopened.attachFile(at: sourceZ, to: reference.id)
+        let fromOther = try await reopened.attachFile(at: sourceA, to: other.id)
+        let moved = try await reopened.reassignAttachment(id: fromOther.id, to: reference.id)
+        #expect(try await reopened.attachments(for: reference.id) == [second, first, new, moved])
+        try FileManager.default.removeItem(at: preferred)
+        let fallback = try await reopened.attachmentFile(for: reference.id)
+        #expect(fallback == (try await reopened.attachmentFile(for: reference.id, attachmentID: first.id)))
+    }
+}
+
+@Test func existingAttachmentsMigrateInTheirPreviousFilenameOrder() async throws {
+    try await withTemporaryLibrary { library, directory in
+        let reference = try await library.createReference(.init(citationKey: "Paper", entryType: "article"))
+        let sourceZ = directory.appendingPathComponent("Z.pdf")
+        let sourceA = directory.appendingPathComponent("A.txt")
+        try Data().write(to: sourceZ)
+        try Data().write(to: sourceA)
+        let z = try await library.attachFile(at: sourceZ, to: reference.id)
+        let a = try await library.attachFile(at: sourceA, to: reference.id)
+
+        try await library.database.write { db in
+            try db.execute(sql: "ALTER TABLE attachments DROP COLUMN position")
+            try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier = ?", arguments: ["addAttachmentOrder"])
+        }
+        let migrated = try SQLiteLibrary(existingAt: directory)
+        #expect(try await migrated.attachments(for: reference.id) == [a, z])
+        try await migrated.moveAttachment(id: z.id, direction: .up)
+        #expect(try await migrated.attachments(for: reference.id) == [z, a])
+    }
+}
+
 @Test func startupRecoversAbandonedFilesAndPreservesMissingAttachmentRecords() async throws {
     try await withTemporaryLibrary { library, directory in
         let reference = try await library.createReference(.init(citationKey: "SystemT", entryType: "book"))

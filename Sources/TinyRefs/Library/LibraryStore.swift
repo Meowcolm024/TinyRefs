@@ -44,7 +44,9 @@ public protocol AttachmentStore: Sendable {
     /// Transfers ownership between active references while preserving the attachment ID and path.
     @discardableResult
     func reassignAttachment(id: UUID, to referenceID: UUID) async throws -> AttachmentRecord
-    /// Resolves a specific attachment or the first available file for a reference.
+    /// Moves an attachment one position in its active reference's order.
+    func moveAttachment(id: UUID, direction: AttachmentMoveDirection) async throws
+    /// Resolves a specific attachment or the first available file in priority order.
     func attachmentFile(for referenceID: UUID, attachmentID: UUID?) async throws -> URL
 }
 

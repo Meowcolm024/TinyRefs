@@ -40,7 +40,7 @@ The shared library exposes asynchronous reference and collection protocols for u
 | --- | --- | --- |
 | `bibliographic_references` | `id`, `citation_key`, `entry_type`, `trashed_at` | `id` is the primary key. `citation_key` is unique across the library with `BINARY` collation. `trashed_at` is a nullable integer containing Unix seconds. |
 | `reference_fields` | `reference_id`, `name`, `value` | Primary key `(reference_id, name)`. `reference_id` points to `bibliographic_references`. |
-| `attachments` | `id`, `reference_id`, `relative_path`, `original_filename` | `id` is the primary key. `reference_id` points to `bibliographic_references`. `relative_path` is unique. |
+| `attachments` | `id`, `reference_id`, `relative_path`, `original_filename`, `position` | `id` is the primary key. `reference_id` points to `bibliographic_references`. `relative_path` is unique. `position` is an integer priority within a reference. |
 | `collections` | `id`, `name`, `parent_id` | `id` is the primary key. Nonblank names are globally unique with `BINARY` collation. `parent_id` is a nullable reference to another collection. |
 | `collection_memberships` | `collection_id`, `reference_id` | Primary key `(collection_id, reference_id)`. Both columns are foreign keys. |
 
@@ -145,11 +145,11 @@ Use **Move to Trash** on an active reference to send it to the library Trash. In
 
 Highlight valid drop targets during a drag and show import or attachment errors in the window. **File > Import** adds references to the selected collection when applicable. Otherwise, imported references appear in Unfiled Items. **Add Attachment** in the inspector attaches a file to the selected active reference.
 
-### Opening PDFs
+### Attachment order and opening files
 
-Press **Space** with one reference selected in the reference table to preview its first available attachment in Quick Look.
+In the inspector, use **Move Up** or **Move Down** in an attachment’s menu to set its priority. Existing libraries keep their filename order until reordered. Newly added or reassigned attachments go last.
 
-Double-click a reference row or choose **Open PDF in Preview** in the reference menu to open its first available PDF in Preview. Check attachments in the order shown in the inspector, which sorts by filename and uses the attachment UUID to break ties. When there is no available PDF, double-click shows the inspector.
+Press **Space** with one reference selected to Quick Look the first available attachment in the saved order. Double-click a reference row or choose **Open Attachment in Default App** to open that same file in its default macOS application. When there are no available files, double-click shows the inspector.
 
 Opening an attachment from the inspector sends PDFs to Preview and other files to their default macOS applications. The app reports missing files when opening them.
 
@@ -206,7 +206,7 @@ Use `--ids-from <file>` or `--ids-from -` to read a UTF-8 list with one UUID per
 | `attach <uuid> <file>` | Copy a regular file into the managed library for an active reference and print the attachment UUID. |
 | `detach <attachment-uuid>` | Remove the attachment from its active reference and clean up the managed file. |
 | `reassign <attachment-uuid> <uuid>` | Move the attachment to another active reference while preserving the file and attachment UUID. |
-| `open <uuid> [--attachment <attachment-uuid>]` | Open the first available file or the specified attachment in its default macOS application. |
+| `open <uuid> [--attachment <attachment-uuid>]` | Open the first available file in priority order or the specified attachment in its default macOS application. |
 
 ### Collections
 

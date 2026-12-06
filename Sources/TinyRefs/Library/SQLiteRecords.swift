@@ -79,12 +79,14 @@ struct AttachmentRow: LibraryRecord {
     var referenceID: UUID
     let relativePath: String
     let originalFilename: String
+    var position: Int = 0
 
     enum CodingKeys: String, CodingKey, ColumnExpression {
         case id
         case referenceID = "reference_id"
         case relativePath = "relative_path"
         case originalFilename = "original_filename"
+        case position
     }
 
     var attachment: AttachmentRecord {
