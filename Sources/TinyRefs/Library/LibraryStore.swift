@@ -30,6 +30,8 @@ public protocol ReferenceStore: ReferenceReader {
     func moveReferenceToTrash(id: UUID) async throws
     func moveReferencesToTrash(ids: [UUID]) async throws
     func restoreReference(id: UUID) async throws
+    /// Restores references and optionally adds them to a collection in one transaction.
+    func restoreReferences(ids: [UUID], into collectionID: UUID?) async throws
     func purgeReference(id: UUID) async throws -> PurgedReference
 }
 

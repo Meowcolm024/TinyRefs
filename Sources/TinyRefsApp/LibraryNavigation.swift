@@ -33,7 +33,8 @@ struct ReferenceRow: Identifiable {
 }
 
 struct ReferenceDrag: Codable, Sendable, Transferable {
-    let referenceID: UUID
+    let referenceIDs: [UUID]
+    var isTrashed = false
     var libraryDirectory: URL?
 
     static var transferRepresentation: some TransferRepresentation {
@@ -94,12 +95,16 @@ struct ReferenceTable: View {
             ForEach(rows) { row in
                 if row.reference.trashedAt == nil {
                     TableRow(row)
-                        .draggable(ReferenceDrag(referenceID: row.id, libraryDirectory: model.libraryDirectory))
+                        .draggable(ReferenceDrag(referenceIDs: [row.id], libraryDirectory: model.libraryDirectory))
                         .dropDestination(for: URL.self) { urls in
                             _ = model.dropFiles(urls, on: row.reference)
                         }
                 } else {
                     TableRow(row)
+                        .draggable(ReferenceDrag(
+                            referenceIDs: model.tableSelection.contains(row.id) ? Array(model.tableSelection) : [row.id],
+                            isTrashed: true, libraryDirectory: model.libraryDirectory
+                        ))
                 }
             }
             .dropDestination(for: URL.self) { _, urls in

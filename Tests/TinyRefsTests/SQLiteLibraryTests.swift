@@ -383,6 +383,21 @@ import Testing
     }
 }
 
+@Test func restoringIntoACollectionRollsBackWhenAReferenceIsMissing() async throws {
+    try await withTemporaryLibrary { library, _ in
+        let reference = try await library.createReference(.init(citationKey: "First", entryType: "article"))
+        let destination = try await library.createCollection(named: "Destination")
+        let missingID = UUID()
+        try await library.moveReferenceToTrash(id: reference.id)
+
+        await #expect(throws: LibraryError.referenceNotFound(missingID)) {
+            try await library.restoreReferences(ids: [reference.id, missingID], into: destination.id)
+        }
+        #expect(try await library.references(in: .trash).map(\.id) == [reference.id])
+        #expect(try await library.memberships(for: reference.id).isEmpty)
+    }
+}
+
 @Test func addingReferencesToACollectionIsAtomicAndPreservesExistingMemberships() async throws {
     try await withTemporaryLibrary { library, _ in
         let first = try await library.createReference(.init(citationKey: "First", entryType: "article"))

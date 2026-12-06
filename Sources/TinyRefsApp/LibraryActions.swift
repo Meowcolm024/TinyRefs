@@ -207,7 +207,10 @@ extension LibraryWindowModel {
     }
 
     func requestDeletionOfSelectedReferences(moveToTrash: Bool) -> Bool {
-        guard tableScope != .trash else { return false }
+        if tableScope == .trash {
+            guard moveToTrash, let reference = selectedReference, reference.trashedAt != nil else { return false }
+            return requestConfirmation(.purge(reference))
+        }
         let references = selectedReferences
         guard !references.isEmpty else { return false }
         if moveToTrash {
@@ -292,11 +295,23 @@ extension LibraryWindowModel {
             return dropCollection(item, into: collectionID)
         }
 
-        let referenceIDs = items.compactMap { item -> UUID? in
-            if case .reference(let drag) = item, drag.libraryDirectory == libraryDirectory { return drag.referenceID }
+        let referenceDrags = items.compactMap { item -> ReferenceDrag? in
+            if case .reference(let drag) = item, drag.libraryDirectory == libraryDirectory { return drag }
             return nil
         }
-        if let collectionID, referenceIDs.count == items.count {
+        if referenceDrags.count == items.count, let first = referenceDrags.first {
+            guard referenceDrags.allSatisfy({ $0.isTrashed == first.isTrashed && !$0.referenceIDs.isEmpty }) else {
+                return false
+            }
+            let referenceIDs = Array(Set(referenceDrags.flatMap(\.referenceIDs)))
+            if first.isTrashed {
+                run { [self] store in
+                    try await store.restoreReferences(ids: referenceIDs, into: collectionID)
+                    if tableScope == .trash { tableSelection.subtract(referenceIDs) }
+                }
+                return true
+            }
+            guard let collectionID else { return false }
             addReferences(referenceIDs, to: collectionID)
             return true
         }

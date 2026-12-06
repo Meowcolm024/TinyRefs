@@ -357,9 +357,9 @@ func creatingFromBibTeXRequiresExactlyOneEntry(source: String) async throws {
         let destination = try await library.createCollection(named: "Reading")
         let first = try await library.createReference(.init(citationKey: "First", entryType: "book"))
         let second = try await library.createReference(.init(citationKey: "Second", entryType: "book"))
-        let firstItem = CollectionDrop.reference(ReferenceDrag(referenceID: first.id))
-        let secondItem = CollectionDrop.reference(ReferenceDrag(referenceID: second.id))
-        let foreignItem = CollectionDrop.reference(ReferenceDrag(referenceID: second.id, libraryDirectory: directory))
+        let firstItem = CollectionDrop.reference(ReferenceDrag(referenceIDs: [first.id]))
+        let secondItem = CollectionDrop.reference(ReferenceDrag(referenceIDs: [second.id]))
+        let foreignItem = CollectionDrop.reference(ReferenceDrag(referenceIDs: [second.id], libraryDirectory: directory))
         let model = LibraryWindowModel(store: library)
 
         #expect(!model.dropInCollections([], collectionID: destination.id))
@@ -379,6 +379,43 @@ func creatingFromBibTeXRequiresExactlyOneEntry(source: String) async throws {
         model.confirm(removal)
         try await waitForRevision(2, in: model)
         #expect(try await library.references(in: .collection(destination.id)) == [second])
+    }
+}
+
+@Test func droppingTrashedReferencesRestoresThemAndPreservesMemberships() async throws {
+    try await withTemporaryLibrary { @MainActor library, directory in
+        let first = try await library.createReference(.init(citationKey: "First", entryType: "book"))
+        let second = try await library.createReference(.init(citationKey: "Second", entryType: "book"))
+        let original = try await library.createCollection(named: "Original")
+        let destination = try await library.createCollection(named: "Reading")
+        let ids = [first.id, second.id]
+        try await library.addReferences([first.id], to: original.id)
+        try await library.moveReferencesToTrash(ids: ids)
+
+        let model = LibraryWindowModel(store: library)
+        model.selectScope(.trash)
+        model.tableSelection = Set(ids)
+        let firstItem = CollectionDrop.reference(ReferenceDrag(referenceIDs: [first.id], isTrashed: true))
+        let secondItem = CollectionDrop.reference(ReferenceDrag(referenceIDs: [second.id], isTrashed: true))
+        let foreignItem = CollectionDrop.reference(ReferenceDrag(
+            referenceIDs: [second.id], isTrashed: true, libraryDirectory: directory
+        ))
+        #expect(!model.dropInCollections([firstItem, foreignItem], collectionID: destination.id))
+
+        try #require(model.dropInCollections([firstItem], collectionID: nil))
+        try await waitForRevision(1, in: model)
+        #expect(model.tableSelection == [second.id])
+        #expect(try await library.references(in: .collection(original.id)) == [first])
+        #expect(try await library.references(in: .collection(destination.id)).isEmpty)
+
+        try await library.moveReferenceToTrash(id: first.id)
+        let batch = CollectionDrop.reference(ReferenceDrag(referenceIDs: ids, isTrashed: true))
+        try #require(model.dropInCollections([batch, secondItem], collectionID: destination.id))
+        try await waitForRevision(2, in: model)
+        #expect(model.tableSelection.isEmpty)
+        #expect(try await library.references(in: .trash).isEmpty)
+        #expect(try await library.references(in: .collection(original.id)) == [first])
+        #expect(try await library.references(in: .collection(destination.id)) == [first, second])
     }
 }
 
@@ -552,6 +589,16 @@ func creatingFromBibTeXRequiresExactlyOneEntry(source: String) async throws {
         model.tableSelection = Set(ids)
         #expect(!model.requestDeletionOfSelectedReferences(moveToTrash: false))
         #expect(!model.requestDeletionOfSelectedReferences(moveToTrash: true))
+        model.tableSelection = [first.id]
+        #expect(!model.requestDeletionOfSelectedReferences(moveToTrash: false))
+        try #require(model.requestDeletionOfSelectedReferences(moveToTrash: true))
+        guard case .purge(let reference) = model.confirmation else {
+            Issue.record("Expected confirmation before sending a reference to macOS Trash.")
+            return
+        }
+        #expect(reference.id == first.id)
+        model.confirmation = nil
+        #expect(try await library.references(in: .trash).map(\.id) == ids)
     }
 }
 
@@ -756,6 +803,54 @@ func newReferenceAppearsSelectedInUnfiledItems(fromBibTeX: Bool) async throws {
         #expect(imported.map(\.metadata.citationKey) == ["Final", "Shared-2", "Unique"])
         #expect(imported.first?.metadata.fields["custom"] == "{Preserve me}")
         #expect(try await library.reference(id: original.id) == original)
+    }
+}
+
+@Test(arguments: [false, true])
+func bibliographyConflictReviewGroupsThreeEntries(keyAlreadyStored: Bool) async throws {
+    try await withTemporaryLibrary { @MainActor library, directory in
+        var existing: BibliographicReference?
+        if keyAlreadyStored {
+            existing = try await library.createReference(.init(citationKey: "Shared", entryType: "book"))
+        }
+        let collection = try await library.createCollection(named: "Reading")
+        let source = directory.appendingPathComponent("repeated.bib")
+        try Data("""
+            @book{Shared, title={First}}
+            @article{Shared, title={Second}}
+            @misc{Shared, title={Third}}
+            """.utf8).write(to: source)
+
+        let model = LibraryWindowModel(store: library)
+        try #require(model.dropBibliographies([source], in: .collection(collection.id)))
+        try await waitForRevision(1, in: model)
+
+        let draft = try #require(model.bibliographyImport)
+        #expect(draft.groups.count == 1)
+        let group = try #require(draft.groups.first)
+        #expect(group.key == "Shared")
+        #expect(group.existing?.reference == existing)
+        #expect(group.indices == [0, 1, 2])
+        #expect(group.indices.map { draft.previews[$0]?.title } == ["First", "Second", "Third"])
+        let suggestedKeys = keyAlreadyStored ? ["Shared-2", "Shared-3", "Shared-4"] : ["Shared", "Shared-2", "Shared-3"]
+        #expect(group.indices.map { draft.key(at: $0) } == suggestedKeys)
+        #expect(draft.issues.isEmpty)
+
+        draft.keys[2] = suggestedKeys[1]
+        #expect(Set(draft.issues.keys) == [1, 2])
+        await model.finishBibliographyImport(draft)
+        #expect(model.bibliographyImport === draft)
+        #expect(try await library.references(in: .collection(collection.id)).isEmpty)
+
+        draft.keys[2] = "Third"
+        await model.finishBibliographyImport(draft)
+        #expect(model.bibliographyImport == nil)
+        let imported = try await library.references(in: .collection(collection.id))
+        #expect(imported.map(\.metadata.citationKey) == Array(suggestedKeys.prefix(2)) + ["Third"])
+        #expect(imported.map { $0.metadata.fields["title"] } == ["{First}", "{Second}", "{Third}"])
+        if let existing {
+            #expect(try await library.reference(id: existing.id) == existing)
+        }
     }
 }
 
