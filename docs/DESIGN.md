@@ -116,9 +116,9 @@ Click the toolbar's magnifying glass or press **Command-F** to expand and focus 
 
 When macOS restores windows on relaunch, each library window reopens its own library. If there are no windows to restore, TinyRefs opens the default library. Closing the last window leaves TinyRefs running. Clicking its Dock icon then opens the default library.
 
-Use **Export Full Library as BibTeX** in the toolbar or the **File** menu to save all active references to a `.bib` file from any view. Use **Command-click** to select individual rows or **Shift-click** to select a range. Right-click the selection and choose **Export Selected as BibTeX** to save those entries in one file.
+Use **Export…** in the toolbar or the **File** menu to choose a scope and either **BibTeX** or **JSON**. Click **Continue** to choose a destination in the standard macOS Save panel. **Library**, **Unfiled Items**, and collection exports include active references in the chosen scope, regardless of the current search. Collections export their direct members. **Selected References** is available when rows are selected. JSON uses the same metadata format as the CLI export.
 
-Right-click a collection or select it and use the **File** menu to choose **Export Collection as BibTeX**. The `.bib` file contains the collection's active direct members, regardless of the current search.
+Right-click a collection or selected references to open the same dialog with the scope preselected.
 
 In **New Reference**, use **BibTeX** to paste or type a single entry, or use **Fields** to enter its citation key, entry type, and metadata in the reference editor. The new reference appears in **Unfiled Items**.
 

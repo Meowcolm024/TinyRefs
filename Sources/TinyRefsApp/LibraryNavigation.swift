@@ -148,8 +148,8 @@ struct ReferenceTable: View {
             if references.isEmpty {
                 emptyAreaMenu
             } else {
-                Button(references.count == 1 ? "Export as BibTeX…" : "Export Selected as BibTeX…") {
-                    Task { await model.exportBibliography(.selection(references)) }
+                Button("Export…") {
+                    model.showBibliographyExporter(startingAt: .selection(references))
                 }
                 .disabled(!model.canExportBibliography)
                 if references.count == 1, let reference = references.first {
@@ -312,8 +312,8 @@ private struct ScopeBranch: View {
                     Button("New Subcollection…") { model.editor = .newCollection(id) }
                     Button("Rename Collection…") { model.editor = .renameCollection(collection) }
                     Button("Move Collection…") { model.editor = .moveCollection(collection) }
-                    Button("Export Collection as BibTeX…") {
-                        Task { await model.exportBibliography(.collection(collection)) }
+                    Button("Export…") {
+                        model.showBibliographyExporter(startingAt: .collection(collection))
                     }
                     .disabled(!model.canExportBibliography)
                     Divider()

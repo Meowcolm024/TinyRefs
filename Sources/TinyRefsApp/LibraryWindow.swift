@@ -49,6 +49,7 @@ private struct LibraryBrowser: View {
     @Bindable var model: LibraryWindowModel
     @State private var pickingFiles = false
     @State private var pendingPicker: LibraryFilePicker?
+    @State private var pendingBibliographyExport: (BibliographyExportSource, BibliographyExportFormat)?
 
     var body: some View {
         let query = model.tableQuery
@@ -98,22 +99,16 @@ private struct LibraryBrowser: View {
                 if let pendingPicker { model.handleFiles(urls, for: pendingPicker) }
             } catch { model.report(error) }
         }
-        .fileExporter(
-            isPresented: $model.showsBibliographyExporter,
-            document: model.bibliographyDocument,
-            contentTypes: [BibliographyDocument.contentType],
-            defaultFilename: model.bibliographyDocument?.filename
-        ) { result in
-            model.bibliographyDocument = nil
-            if case .failure(let error) = result { model.report(error) }
-        } onCancellation: {
-            model.bibliographyDocument = nil
-        }
         .sheet(item: $model.editor) { editor in
             LibraryEditorSheet(model: model, editor: editor)
         }
         .sheet(item: $model.bibliographyImport) { draft in
             BibliographyImportSheet(model: model, draft: draft)
+        }
+        .sheet(item: $model.bibliographyExportOptions, onDismiss: openBibliographySavePanel) { options in
+            BibliographyExportScopeSheet(options: options) { source, format in
+                pendingBibliographyExport = (source, format)
+            }
         }
         .alert(model.confirmation?.title ?? "Confirm", isPresented: Binding(
             get: { model.confirmation != nil }, set: { if !$0 { model.confirmation = nil } }
@@ -125,6 +120,12 @@ private struct LibraryBrowser: View {
         } message: { confirmation in
             Text(confirmation.detail)
         }
+    }
+
+    private func openBibliographySavePanel() {
+        guard let (source, format) = pendingBibliographyExport else { return }
+        pendingBibliographyExport = nil
+        Task { model.showBibliographySavePanel(for: source, format: format) }
     }
 
     private var visibility: Binding<NavigationSplitViewVisibility> {
@@ -144,10 +145,10 @@ private struct LibraryBrowser: View {
             }
             .help("Import Bibliography")
             .disabled(!model.tableScope.allowsImport || model.working)
-            Button("Export Full Library as BibTeX…", systemImage: "square.and.arrow.up") {
-                Task { await model.exportBibliography() }
+            Button("Export…", systemImage: "square.and.arrow.up") {
+                model.showBibliographyExporter()
             }
-            .help("Export Full Library as BibTeX")
+            .help("Export")
             .disabled(!model.canExportBibliography)
         }
 
@@ -379,17 +380,10 @@ struct LibraryCommands: Commands {
             }
             .keyboardShortcut("i", modifiers: .command)
             .disabled(model?.tableScope.allowsImport != true || model?.working == true)
-            Button("Export Full Library as BibTeX…", systemImage: "square.and.arrow.up") {
-                if let model { Task { await model.exportBibliography() } }
+            Button("Export…", systemImage: "square.and.arrow.up") {
+                model?.showBibliographyExporter()
             }
             .disabled(model?.canExportBibliography != true)
-            let collection = model?.selectedCollection
-            Button("Export Collection as BibTeX…", systemImage: "square.and.arrow.up") {
-                if let model, let collection {
-                    Task { await model.exportBibliography(.collection(collection)) }
-                }
-            }
-            .disabled(collection == nil || model?.canExportBibliography != true)
         }
         CommandGroup(after: .sidebar) {
             Button(model?.showsNavigator == true ? "Hide Navigator" : "Show Navigator") {

@@ -43,10 +43,9 @@ final class LibraryWindowModel {
     var notice: WindowNotice?
     var editor: LibraryEditor?
     var bibliographyImport: BibliographyImport?
+    var bibliographyExportOptions: BibliographyExportOptions?
     var confirmation: LibraryConfirmation?
     var filePicker: LibraryFilePicker?
-    var bibliographyDocument: BibliographyDocument?
-    var showsBibliographyExporter = false
 
     var showsNavigator = true
     var showsInspector = true
@@ -60,11 +59,11 @@ final class LibraryWindowModel {
     init(store: (any LibraryStore)? = nil) { self.store = store }
 
     var canOpenLibrary: Bool {
-        !working && editor == nil && bibliographyImport == nil && confirmation == nil
-            && bibliographyDocument == nil && filePicker == nil
+        !working && editor == nil && bibliographyImport == nil && bibliographyExportOptions == nil
+            && confirmation == nil && filePicker == nil
     }
     var canBackUpLibrary: Bool { store is SQLiteLibrary && canOpenLibrary }
-    var canExportBibliography: Bool { store != nil && !working && bibliographyDocument == nil }
+    var canExportBibliography: Bool { store != nil && canOpenLibrary }
     var selectedCollection: LibraryCollection? {
         guard let id = tableScope.collectionID else { return nil }
         return collections.first(where: { $0.id == id })

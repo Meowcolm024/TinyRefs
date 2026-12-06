@@ -156,7 +156,7 @@ import TinyRefs
 }
 
 @Test func libraryCommandsRespectBusyAndPresentationState() async throws {
-    try await withTemporaryLibrary { @MainActor library, _ in
+    try await withTemporaryLibrary { @MainActor library, directory in
         let model = LibraryWindowModel()
         #expect(model.canOpenLibrary)
         #expect(!model.canExportBibliography)
@@ -172,14 +172,19 @@ import TinyRefs
         #expect(!model.canOpenLibrary)
         model.confirmation = nil
         model.filePicker = .importBibliography(.library)
-        #expect(!model.canOpenLibrary)
-        model.filePicker = nil
-        await model.exportBibliography()
         #expect(!model.canOpenLibrary && !model.canExportBibliography)
-        let document = try #require(model.bibliographyDocument)
-        await model.exportBibliography(.selection([]))
-        #expect(model.bibliographyDocument?.filename == document.filename)
-        model.bibliographyDocument = nil
+        let destination = directory.appendingPathComponent("Blocked.bib")
+        await model.exportBibliography(.library, to: destination)
+        #expect(!FileManager.default.fileExists(atPath: destination.path))
+        model.filePicker = nil
+        #expect(model.canExportBibliography)
+        model.showBibliographyExporter()
+        let options = try #require(model.bibliographyExportOptions)
+        #expect(options.sources == [.library, .unfiled])
+        #expect(!model.canOpenLibrary && !model.canExportBibliography)
+        await model.exportBibliography(.library, to: destination)
+        #expect(!FileManager.default.fileExists(atPath: destination.path))
+        model.bibliographyExportOptions = nil
 
         let reference = try await model.perform { store in
             #expect(model.working)
@@ -684,8 +689,8 @@ func newReferenceAppearsSelectedInUnfiledItems(fromBibTeX: Bool) async throws {
     }
 }
 
-@Test func fullLibraryExportIgnoresScopeAndSearchAndExcludesTrash() async throws {
-    try await withTemporaryLibrary { @MainActor library, _ in
+@Test func libraryAndUnfiledExportsIgnoreSearchAndExcludeTrash() async throws {
+    try await withTemporaryLibrary { @MainActor library, directory in
         let collection = try await library.createCollection(named: "Type systems")
         let collected = try await library.createReference(ReferenceMetadata(citationKey: "SystemT", entryType: "book"))
         try await library.setMembership(.init(collectionID: collection.id, referenceID: collected.id), isMember: true)
@@ -696,17 +701,25 @@ func newReferenceAppearsSelectedInUnfiledItems(fromBibTeX: Bool) async throws {
         let model = LibraryWindowModel(store: library)
         model.selectScope(.collection(collection.id))
         model.tableSearch = "SystemT"
-        await model.exportBibliography()
+        let full = directory.appendingPathComponent(BibliographyExportSource.library.filename())
+        await model.exportBibliography(.library, to: full)
+        #expect(full.lastPathComponent == "Library.bib")
+        #expect(try BibLaTeX.references(from: Data(contentsOf: full)) == [unfiled.metadata, collected.metadata])
 
-        let document = try #require(model.bibliographyDocument)
-        #expect(model.showsBibliographyExporter)
-        #expect(document.filename == "Library.bib")
-        #expect(try BibLaTeX.references(from: document.data) == [unfiled.metadata, collected.metadata])
+        model.selectScope(.unfiled)
+        model.tableSearch = "No matches"
+        #expect(model.defaultBibliographyExportSource == .unfiled)
+        let onlyUnfiled = directory.appendingPathComponent(BibliographyExportSource.unfiled.filename())
+        await model.exportBibliography(.unfiled, to: onlyUnfiled)
+        #expect(onlyUnfiled.lastPathComponent == "Unfiled Items.bib")
+        #expect(try BibLaTeX.references(from: Data(contentsOf: onlyUnfiled)) == [unfiled.metadata])
+        model.selectScope(.trash)
+        #expect(model.defaultBibliographyExportSource == .library)
     }
 }
 
 @Test func collectionExportUsesTheRequestedCollectionsActiveDirectMembers() async throws {
-    try await withTemporaryLibrary { @MainActor library, _ in
+    try await withTemporaryLibrary { @MainActor library, directory in
         let collection = try await library.createCollection(named: "Types/Logic")
         let child = try await library.createCollection(named: "Logic", parentID: collection.id)
         let directEntries = Data("@book{SystemT,} @book{Old,}".utf8)
@@ -719,18 +732,21 @@ func newReferenceAppearsSelectedInUnfiledItems(fromBibTeX: Bool) async throws {
         await model.loadCollections()
         model.selectScope(.collection(child.id))
         model.tableSearch = "Unrelated search"
-        #expect(model.selectedCollection == child)
-        await model.exportBibliography(.collection(collection))
-
-        let document = try #require(model.bibliographyDocument)
-        #expect(model.showsBibliographyExporter)
-        #expect(document.filename == "Types-Logic.bib")
-        #expect(try BibLaTeX.references(from: document.data).map(\.citationKey) == ["SystemT"])
+        #expect(model.defaultBibliographyExportSource == .collection(child))
+        let source = BibliographyExportSource.collection(collection)
+        model.showBibliographyExporter(startingAt: source)
+        let options = try #require(model.bibliographyExportOptions)
+        #expect(options.sources[options.initialIndex] == source)
+        model.bibliographyExportOptions = nil
+        let destination = directory.appendingPathComponent(source.filename())
+        await model.exportBibliography(source, to: destination)
+        #expect(destination.lastPathComponent == "Types-Logic.bib")
+        #expect(try BibLaTeX.references(from: Data(contentsOf: destination)).map(\.citationKey) == ["SystemT"])
     }
 }
 
 @Test func selectedExportPreservesFieldsAndSearchPrunesSelection() async throws {
-    try await withTemporaryLibrary { @MainActor library, _ in
+    try await withTemporaryLibrary { @MainActor library, directory in
         let systemT = try await library.createReference(ReferenceMetadata(
             citationKey: "SystemT", entryType: "book", fields: ["custom": "{{System T} notes}"]
         ))
@@ -743,12 +759,18 @@ func newReferenceAppearsSelectedInUnfiledItems(fromBibTeX: Bool) async throws {
         #expect(model.selectedReference == nil)
 
         let selection = model.tableRows.filter { model.tableSelection.contains($0.id) }.map(\.reference)
-        await model.exportBibliography(.selection(selection))
+        let source = BibliographyExportSource.selection(selection)
+        let destination = directory.appendingPathComponent(source.filename())
+        await model.exportBibliography(source, to: destination)
+        #expect(destination.lastPathComponent == "References.bib")
+        #expect(try BibLaTeX.references(from: Data(contentsOf: destination)) == [systemF.metadata, systemT.metadata])
 
-        let document = try #require(model.bibliographyDocument)
-        #expect(model.showsBibliographyExporter)
-        #expect(document.filename == "References.bib")
-        #expect(try BibLaTeX.references(from: document.data) == [systemF.metadata, systemT.metadata])
+        let json = directory.appendingPathComponent(source.filename(for: .json))
+        #expect(json.lastPathComponent == "References.json")
+        await model.exportBibliography(source, format: .json, to: json)
+        let metadata = [systemF.metadata, systemT.metadata]
+        #expect(try JSONDecoder().decode([ReferenceMetadata].self, from: Data(contentsOf: json)) == metadata)
+        #expect(try String(contentsOf: json, encoding: .utf8) == BibLaTeX.structuredJSON(for: metadata))
 
         model.tableSearch = "SystemT"
         await model.loadTable(model.tableQuery)

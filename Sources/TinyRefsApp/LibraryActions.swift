@@ -95,38 +95,48 @@ enum LibraryFilePicker: Equatable {
     }
 }
 
-struct BibliographyDocument: FileDocument {
-    static let contentType = UTType(filenameExtension: "bib") ?? .plainText
-    static var readableContentTypes: [UTType] { [contentType] }
+enum BibliographyExportFormat: String, CaseIterable, Sendable {
+    case bibTeX = "BibTeX"
+    case json = "JSON"
 
-    let data: Data
-    let filename: String
+    var fileExtension: String { self == .bibTeX ? "bib" : "json" }
 
-    init(_ text: String, filename: String) {
-        data = Data(text.utf8)
-        self.filename = filename
-    }
-
-    init(configuration: ReadConfiguration) throws {
-        guard let data = configuration.file.regularFileContents else {
-            throw CocoaError(.fileReadCorruptFile)
+    var contentType: UTType {
+        switch self {
+        case .bibTeX: UTType(filenameExtension: fileExtension) ?? .plainText
+        case .json: .json
         }
-        self.data = data
-        filename = configuration.file.preferredFilename ?? "References.bib"
-    }
-
-    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
-        FileWrapper(regularFileWithContents: data)
     }
 }
 
-enum BibliographyExportSource: Sendable {
+enum BibliographyExportSource: Equatable, Sendable {
     case library
+    case unfiled
     case collection(LibraryCollection)
     case selection([BibliographicReference])
+
+    var title: String {
+        switch self {
+        case .library: "Library"
+        case .unfiled: "Unfiled Items"
+        case .collection(let collection): collection.name
+        case .selection: "Selected References"
+        }
+    }
+
+    func filename(for format: BibliographyExportFormat = .bibTeX) -> String {
+        if case .selection = self { return "References.\(format.fileExtension)" }
+        let name = title.components(separatedBy: CharacterSet(charactersIn: "/:")).joined(separator: "-")
+        return "\(name).\(format.fileExtension)"
+    }
 }
 
 extension LibraryWindowModel {
+    var defaultBibliographyExportSource: BibliographyExportSource {
+        if let selectedCollection { return .collection(selectedCollection) }
+        return tableScope == .unfiled ? .unfiled : .library
+    }
+
     func backupLibrary(to destination: URL) async {
         guard canBackUpLibrary, let library = store as? SQLiteLibrary else { return }
         working = true
@@ -146,29 +156,35 @@ extension LibraryWindowModel {
         } catch { report(error) }
     }
 
-    func exportBibliography(_ source: BibliographyExportSource = .library) async {
+    func exportBibliography(
+        _ source: BibliographyExportSource, format: BibliographyExportFormat = .bibTeX, to destination: URL
+    ) async {
         guard canExportBibliography, let store else { return }
         working = true
         defer { working = false }
 
         do {
-            let document = try await Task.detached {
+            let accessed = destination.startAccessingSecurityScopedResource()
+            defer { if accessed { destination.stopAccessingSecurityScopedResource() } }
+            try await Task.detached {
+                let references: [BibliographicReference]
                 switch source {
                 case .library:
-                    let text = try await store.exportBibLaTeX()
-                    return BibliographyDocument(text, filename: "Library.bib")
+                    references = try await store.references(in: .library, matching: nil)
+                case .unfiled:
+                    references = try await store.references(in: .unfiled, matching: nil)
                 case .collection(let collection):
-                    let text = try await store.exportBibLaTeX(fromCollection: collection.id)
-                    let name = collection.name.components(separatedBy: CharacterSet(charactersIn: "/:")).joined(separator: "-")
-                    return BibliographyDocument(text, filename: "\(name).bib")
+                    references = try await store.references(in: .collection(collection.id), matching: nil)
                 case .selection(let selection):
-                    return try BibliographyDocument(
-                        BibLaTeX.serialize(selection.map(\.metadata)), filename: "References.bib"
-                    )
+                    references = selection
                 }
+                let metadata = references.map(\.metadata)
+                let text = switch format {
+                case .bibTeX: try BibLaTeX.serialize(metadata)
+                case .json: try BibLaTeX.structuredJSON(for: metadata)
+                }
+                try Data(text.utf8).write(to: destination, options: .atomic)
             }.value
-            bibliographyDocument = document
-            showsBibliographyExporter = true
         } catch { report(error) }
     }
 
