@@ -24,6 +24,16 @@
 	<array>
 		<dict>
 			<key>UTTypeIdentifier</key>
+			<string>io.github.meowcolm024.tinyrefs.reference-drag</string>
+			<key>UTTypeDescription</key>
+			<string>TinyRefs Reference</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
 			<string>io.github.meowcolm024.tinyrefs.collection-drag</string>
 			<key>UTTypeDescription</key>
 			<string>TinyRefs Collection</string>
@@ -31,6 +41,26 @@
 			<array>
 				<string>public.data</string>
 			</array>
+		</dict>
+	</array>
+	<key>UTImportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>org.tug.tex.bibtex</string>
+			<key>UTTypeDescription</key>
+			<string>BibTeX Bibliography</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.plain-text</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>bib</string>
+				</array>
+			</dict>
 		</dict>
 	</array>
 </dict>

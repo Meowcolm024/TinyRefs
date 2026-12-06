@@ -138,6 +138,7 @@ Use **Move to Trash** on an active reference to send it to the library Trash. In
 | Regular files from Finder | An active reference row in the center list or its attachment area in the inspector | Copy each file into the managed library and attach it to the target reference. |
 | Active reference rows | A collection in the navigator | Add the references to that collection while keeping their existing memberships. |
 | References in Trash | **Library** or a collection in the navigator | Restore the references and their existing memberships. A drop on a collection also adds them to that collection. |
+| Reference rows | Finder | Export the dragged references to a `.bib` file. A single reference uses its citation key as the filename. |
 | A collection | Another collection, **Library**, or the **Collections** header | Drop on a collection to nest it there. Drop on **Library** or **Collections** to move it to the top level. Its subcollections and reference memberships move with it. |
 
 Highlight valid drop targets during a drag and show import or attachment errors in the window. **File > Import** adds references to the selected collection when applicable. Otherwise, imported references appear in Unfiled Items. **Add Attachment** in the inspector attaches a file to the selected active reference.

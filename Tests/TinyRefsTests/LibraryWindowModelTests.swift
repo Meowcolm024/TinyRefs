@@ -1,4 +1,5 @@
 import AppKit
+import CoreTransferable
 import Foundation
 import Testing
 import TinyRefs
@@ -379,6 +380,32 @@ func creatingFromBibTeXRequiresExactlyOneEntry(source: String) async throws {
         model.confirm(removal)
         try await waitForRevision(2, in: model)
         #expect(try await library.references(in: .collection(destination.id)) == [second])
+    }
+}
+
+@Test func referenceDragExportsBibTeXAndKeepsTheInternalDropPayload() async throws {
+    try await withTemporaryLibrary { @MainActor library, directory in
+        let metadata = ReferenceMetadata(citationKey: "Example.bib", entryType: "article", fields: [
+            "title": "{Example}", "custom": "{{Keep} this}",
+        ])
+        let reference = try await library.createReference(metadata)
+        try await library.moveReferenceToTrash(id: reference.id)
+        let trashed = try #require(try await library.reference(id: reference.id))
+        let item = ReferenceDragItem(references: [trashed], libraryDirectory: directory)
+
+        let file = try await item.export(to: directory, contentType: nil)
+        #expect(item.suggestedFilename == "Example")
+        #expect(file.deletingPathExtension().lastPathComponent == "Example")
+        #expect(try BibLaTeX.references(from: Data(contentsOf: file)) == [metadata])
+
+        let data = try await item.exported(as: ReferenceDrag.contentType)
+        guard case .reference(let drag) = try await CollectionDrop(importing: data, contentType: ReferenceDrag.contentType) else {
+            Issue.record("Expected a reference drag payload.")
+            return
+        }
+        #expect(drag.referenceIDs == [reference.id])
+        #expect(drag.isTrashed)
+        #expect(drag.libraryDirectory == directory)
     }
 }
 
