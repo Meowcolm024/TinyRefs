@@ -4,6 +4,10 @@ import TinyRefs
 
 @MainActor @Observable
 final class BibliographyImport: Identifiable {
+    enum Resolution: Hashable {
+        case rename, overwrite, skip
+    }
+
     struct Entry: Sendable {
         let source: String
         let number: Int
@@ -25,6 +29,8 @@ final class BibliographyImport: Identifiable {
     private var occupied: Set<Data> = []
     var keys: [Int: String] = [:]
     var skipped: Set<Int> = []
+    private var overwrites: [Int: BibliographicReference] = [:]
+    var replacingAttachments: Set<Int> = []
     var error: String?
 
     init(entries: [Entry], collectionID: UUID?, archive: DirectoryBibliographyImport? = nil) {
@@ -35,7 +41,19 @@ final class BibliographyImport: Identifiable {
 
     var importCount: Int { entries.count - skipped.count }
 
-    func key(at index: Int) -> String { keys[index] ?? entries[index].metadata.citationKey }
+    func key(at index: Int) -> String {
+        overwrites[index]?.metadata.citationKey ?? keys[index] ?? entries[index].metadata.citationKey
+    }
+
+    func resolution(at index: Int) -> Resolution {
+        if skipped.contains(index) { return .skip }
+        return overwrites[index] == nil ? .rename : .overwrite
+    }
+
+    func resolve(_ resolution: Resolution, at index: Int, existing: BibliographicReference?) {
+        if resolution == .skip { skipped.insert(index) } else { skipped.remove(index) }
+        overwrites[index] = resolution == .overwrite ? existing : nil
+    }
 
     var issues: [Int: String] {
         let active = entries.indices.filter { !skipped.contains($0) }
@@ -44,17 +62,16 @@ final class BibliographyImport: Identifiable {
         var issues: [Int: String] = [:]
         // A concurrent collision on a key outside the sheet is picked up by the transactional retry.
         for (key, indices) in grouped {
-            if occupied.contains(key) {
-                for index in indices where reviewable.contains(index) {
-                    issues[index] = "This citation key is already in use."
-                }
-            } else if indices.count > 1 {
+            if indices.count > 1 {
                 for index in indices where reviewable.contains(index) {
                     issues[index] = "Another incoming entry uses this citation key."
                 }
+            } else if occupied.contains(key), let index = indices.first,
+                      reviewable.contains(index), overwrites[index] == nil {
+                issues[index] = "This citation key is already in use."
             }
         }
-        for (index, key) in keys where !skipped.contains(index) && issues[index] == nil {
+        for (index, key) in keys where resolution(at: index) == .rename && issues[index] == nil {
             do {
                 _ = try BibLaTeX.serialize(ReferenceMetadata(citationKey: key, entryType: "misc"))
             } catch {
@@ -77,10 +94,23 @@ final class BibliographyImport: Identifiable {
             guard let library = store as? SQLiteLibrary else { throw WindowError.libraryUnavailable }
             let accessed = archive.directory.startAccessingSecurityScopedResource()
             defer { if accessed { archive.directory.stopAccessingSecurityScopedResource() } }
-            try await library.importDirectoryBibliography(archive, into: collectionID, skipping: skipped, citationKeys: keys)
+            let submittedKeys = Dictionary(uniqueKeysWithValues: indices.map { ($0, key(at: $0)) })
+            try await library.importDirectoryBibliography(
+                archive, into: collectionID, skipping: skipped, citationKeys: submittedKeys,
+                overwriting: overwrites, replacingAttachments: replacingAttachments
+            )
             return archive.missingAttachmentNames(skipping: skipped)
         }
-        try await store.importReferences(submittedEntries(at: indices), into: collectionID)
+        let entries = submittedEntries(at: indices)
+        if overwrites.isEmpty {
+            try await store.importReferences(entries, into: collectionID)
+        } else {
+            guard let library = store as? SQLiteLibrary else { throw WindowError.libraryUnavailable }
+            let reviewed = Dictionary(uniqueKeysWithValues: indices.enumerated().compactMap { offset, index in
+                overwrites[index].map { (offset, $0) }
+            })
+            try await library.importReferences(entries, into: collectionID, overwriting: reviewed)
+        }
         return []
     }
 
@@ -90,6 +120,10 @@ final class BibliographyImport: Identifiable {
         var previews = self.previews
         for conflict in conflicts.conflicts {
             let indices = conflict.incomingIndices.map { submitted[$0] }
+            for index in indices {
+                overwrites[index] = nil
+                replacingAttachments.remove(index)
+            }
             let existing = try conflict.existing.map {
                 ReferenceRow($0, try BibLaTeX.structuredFields(for: $0.metadata))
             }
@@ -186,6 +220,9 @@ extension LibraryWindowModel {
                     draft.error = "The library changed during review. Check the updated conflicts."
                 }
             }
+        } catch LibraryError.fileCleanupFailed(let path, let message) {
+            bibliographyImport = nil
+            report(LibraryError.fileCleanupFailed(path, message))
         } catch {
             draft.error = error.localizedDescription
         }

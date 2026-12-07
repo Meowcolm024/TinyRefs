@@ -99,5 +99,19 @@ import TinyRefs
         #expect(try await library.references(in: .library).isEmpty)
         #expect(try await library.collections().isEmpty)
         #expect(try manager.contentsOfDirectory(atPath: directory.appendingPathComponent("attachments").path).isEmpty)
+
+        let original = try await library.createReference(.init(
+            citationKey: "Example", entryType: "article", fields: ["title": "{Existing}"]
+        ))
+        let attachment = try await library.attachFile(at: first, to: original.id)
+        let managed = try await library.attachmentFile(for: original.id, attachmentID: attachment.id)
+        await #expect(throws: (any Error).self) {
+            try await library.importDirectoryBibliography(input, overwriting: [0: original], replacingAttachments: [0])
+        }
+        #expect(try await library.references(in: .library) == [original])
+        #expect(try await library.collections().isEmpty)
+        #expect(try await library.attachments(for: original.id) == [attachment])
+        #expect(try Data(contentsOf: managed) == Data("first".utf8))
+        #expect(try manager.contentsOfDirectory(atPath: directory.appendingPathComponent("attachments").path).count == 1)
     }
 }

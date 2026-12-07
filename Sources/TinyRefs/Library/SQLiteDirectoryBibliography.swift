@@ -110,11 +110,12 @@ extension SQLiteLibrary {
         }
     }
 
-    /// Imports the bibliography and its manifest in one transaction, assigning new IDs to imported records.
+    /// Imports the bibliography and manifest in one transaction. Resolution indices refer to the unfiltered archive.
     @discardableResult
     public func importDirectoryBibliography(
         _ source: DirectoryBibliographyImport, into collectionID: UUID? = nil,
-        skipping: Set<Int> = [], citationKeys: [Int: String] = [:]
+        skipping: Set<Int> = [], citationKeys: [Int: String] = [:],
+        overwriting: [Int: BibliographicReference] = [:], replacingAttachments: Set<Int> = []
     ) async throws -> [BibliographicReference] {
         defer { withExtendedLifetime(source) {} }
         return try await withFileLock { db in
@@ -125,11 +126,15 @@ extension SQLiteLibrary {
                 if let key = citationKeys[index] { metadata.citationKey = key }
                 return metadata
             }
+            let reviewed = Dictionary(uniqueKeysWithValues: indices.enumerated().compactMap { offset, index in
+                overwriting[index].map { (offset, $0) }
+            })
             var imported: [BibliographicReference] = []
             var staged: [URL] = []
+            var obsolete: [URL] = []
             do {
                 try db.inTransaction {
-                    imported = try Self.importReferences(entries, into: collectionID, db: db)
+                    imported = try Self.importReferences(entries, into: collectionID, overwriting: reviewed, db: db)
                     let collectionIDs = try Self.importDirectoryCollections(source.collections, db: db)
 
                     for (reference, index) in zip(imported, indices) {
@@ -140,7 +145,19 @@ extension SQLiteLibrary {
                             }
                             try MembershipRow(collectionID: localID, referenceID: reference.id).insert(db, onConflict: .ignore)
                         }
-                        for (position, attachment) in entry.attachments.enumerated() {
+                        let firstPosition: Int
+                        if overwriting[index] == nil {
+                            firstPosition = 0
+                        } else if replacingAttachments.contains(index) {
+                            let old = try Self.attachmentRecords(for: reference.id, in: db)
+                            obsolete.append(contentsOf: old.map { files.attachmentDirectory(for: $0.id) })
+                            try AttachmentRow.filter(AttachmentRow.CodingKeys.referenceID == reference.id.databaseKey)
+                                .deleteAll(db)
+                            firstPosition = 0
+                        } else {
+                            firstPosition = try Self.nextAttachmentPosition(for: reference.id, in: db)
+                        }
+                        for (offset, attachment) in entry.attachments.enumerated() {
                             let id = UUID()
                             let filename = attachment.originalFilename
                             let target = files.attachmentDirectory(for: id)
@@ -162,16 +179,17 @@ extension SQLiteLibrary {
                             }
                             try AttachmentRow(id: id, referenceID: reference.id,
                                               relativePath: "attachments/\(id.databaseKey)/\(filename)",
-                                              originalFilename: filename, position: position).insert(db)
+                                              originalFilename: filename, position: firstPosition + offset).insert(db)
                         }
                     }
                     return .commit
                 }
-                return imported
             } catch {
                 try Self.cleanDirectoryBibliographyFiles(staged, after: error)
                 throw error
             }
+            try files.removeAfterCommit(obsolete)
+            return imported
         }
     }
 

@@ -293,6 +293,7 @@ struct LibrarySidebar: View {
             Section {
                 ScopeBranch(model: model, scope: .library, icon: "books.vertical")
                 ScopeBranch(model: model, scope: .unfiled, icon: "tray")
+                ScopeBranch(model: model, scope: .trash, icon: "trash")
             }
             Section {
                 ForEach(model.collectionTree) { node in
@@ -316,9 +317,6 @@ struct LibrarySidebar: View {
                 } isTargeted: { receivingCollection = $0 }
                 .background(receivingCollection && !model.working ? Color.accentColor.opacity(0.18) : .clear,
                             in: RoundedRectangle(cornerRadius: 5))
-            }
-            Section {
-                ScopeBranch(model: model, scope: .trash, icon: "trash")
             }
         }
         .listStyle(.sidebar)

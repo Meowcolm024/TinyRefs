@@ -1011,6 +1011,85 @@ func archiveConflictsKeepAttachmentsWithRenamedReferencesAndSkipTheRest(extracte
     }
 }
 
+@Test(arguments: [false, true])
+func archiveOverwriteMergesOrReplacesAttachments(replace: Bool) async throws {
+    try await withTemporaryLibrary { @MainActor target, directory in
+        let source = try SQLiteLibrary(directory: directory.appendingPathComponent("Source"))
+        let metadata = ReferenceMetadata(citationKey: "Shared", entryType: "article", fields: ["title": "{Updated}"])
+        let incoming = try await source.createReference(metadata)
+        let original = try await target.createReference(.init(
+            citationKey: "Shared", entryType: "book", fields: ["title": "{Old}", "note": "{Old only}"]
+        ))
+        let incomingCollection = try await source.createCollection(named: "Incoming Collection")
+        try await source.addReferences([incoming.id], to: incomingCollection.id)
+        let localCollection = try await target.createCollection(named: "Local Collection")
+        try await target.addReferences([original.id], to: localCollection.id)
+        let note = directory.appendingPathComponent("note.txt")
+        try Data("local".utf8).write(to: note)
+        let existing = try await target.attachFile(at: note, to: original.id)
+        let existingFile = try await target.attachmentFile(for: original.id, attachmentID: existing.id)
+        try Data("incoming".utf8).write(to: note)
+        try await source.attachFile(at: note, to: incoming.id)
+
+        let archive = directory.appendingPathComponent("Overwrite.aar")
+        _ = try await source.exportBibliographyArchive(.scope(.library), to: archive)
+        let model = LibraryWindowModel(store: target)
+        model.handleFiles([archive], for: .importBibliography(.collection(localCollection.id)))
+        try await waitForRevision(1, in: model)
+        let draft = try #require(model.bibliographyImport)
+        let reviewed = try #require(draft.groups.first?.existing?.reference)
+        draft.resolve(.overwrite, at: 0, existing: reviewed)
+        if replace { draft.replacingAttachments.insert(0) }
+        #expect(draft.issues.isEmpty)
+        await model.finishBibliographyImport(draft)
+        #expect(model.bibliographyImport == nil)
+
+        let expected = BibliographicReference(id: original.id, metadata: metadata)
+        #expect(try await target.references(in: .library) == [expected])
+        let attachments = try await target.attachments(for: original.id)
+        #expect(attachments.map(\.originalFilename) == (replace ? ["note.txt"] : ["note.txt", "note.txt"]))
+        #expect(FileManager.default.fileExists(atPath: existingFile.path) == !replace)
+        let imported = try #require(attachments.last)
+        let importedFile = try await target.attachmentFile(for: original.id, attachmentID: imported.id)
+        #expect(try Data(contentsOf: importedFile) == Data("incoming".utf8))
+        if !replace { #expect(attachments.first?.id == existing.id) }
+        let collections = try await target.collections()
+        let memberships = try await target.memberships(for: original.id)
+        #expect(Set(memberships.map(\.collectionID)) == Set(collections.map(\.id)))
+        #expect(Set(collections.map(\.name)) == ["Local Collection", "Incoming Collection"])
+    }
+}
+
+@Test func bibliographyOverwriteRequiresReviewAfterAnInterveningEdit() async throws {
+    try await withTemporaryLibrary { @MainActor library, directory in
+        let original = try await library.createReference(.init(
+            citationKey: "Shared", entryType: "book", fields: ["title": "{Old}"]
+        ))
+        let attachmentFile = directory.appendingPathComponent("note.txt")
+        try Data("local".utf8).write(to: attachmentFile)
+        let attachment = try await library.attachFile(at: attachmentFile, to: original.id)
+        let bibliography = directory.appendingPathComponent("Overwrite.bib")
+        try Data("@article{Shared,title={New}}".utf8).write(to: bibliography)
+        let model = LibraryWindowModel(store: library)
+        model.handleFiles([bibliography], for: .importBibliography(.library))
+        try await waitForRevision(1, in: model)
+        let draft = try #require(model.bibliographyImport)
+        draft.resolve(.overwrite, at: 0, existing: try #require(draft.groups.first?.existing?.reference))
+        let edited = try await library.updateReference(id: original.id, changes: .init(fields: ["title": "{Edited}"]))
+        await model.finishBibliographyImport(draft)
+        #expect(model.bibliographyImport === draft)
+        #expect(draft.resolution(at: 0) == .rename)
+        #expect(try await library.reference(id: original.id) == edited)
+        let updated = try #require(draft.groups.first?.existing?.reference)
+        #expect(updated == edited)
+        draft.resolve(.overwrite, at: 0, existing: updated)
+        await model.finishBibliographyImport(draft)
+        #expect(model.bibliographyImport == nil)
+        #expect(try await library.reference(id: original.id)?.metadata.fields == ["title": "{New}"])
+        #expect(try await library.attachments(for: original.id) == [attachment])
+    }
+}
+
 private enum ArchiveDropTarget: CaseIterable {
     case referenceList, referenceRow, collection
 }

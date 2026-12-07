@@ -18,9 +18,11 @@ and PDF attachments. It includes a command-line tool and is a work in progress.
 ### Import conflicts
 
 When a bibliography import contains duplicate citation keys, the app opens a
-sheet with reference previews. You can rename or skip incoming entries before
-saving the batch. Renaming edits the entry's key. BibLaTeX fields such as
-`crossref` retain their source values.
+sheet with reference previews. You can rename or skip incoming entries, or
+overwrite the stored metadata with an incoming entry. Archive overwrites merge
+attachments by default. Uncheck **Merge Attachments** to replace the existing
+attachments with the incoming set. Renaming updates the entry’s key while
+BibLaTeX fields such as `crossref` retain their source values.
 
 ### Build and launch
 

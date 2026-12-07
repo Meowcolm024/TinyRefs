@@ -16,7 +16,7 @@ struct BibliographyImportSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Resolve Citation Keys").font(.headline)
-                Text("Choose a unique key or skip each conflicting entry.")
+                Text("Choose how to resolve each conflicting entry.")
                     .foregroundStyle(.secondary)
             }
             HSplitView {
@@ -82,7 +82,7 @@ struct BibliographyImportSheet: View {
     private func detail(_ group: BibliographyImport.Group, issues: [Int: String]) -> some View {
         let index = incomingSelection.flatMap { group.indices.contains($0) ? $0 : nil } ?? group.id
         let entry = draft.entries[index]
-        let skipped = draft.skipped.contains(index)
+        let resolution = draft.resolution(at: index)
 
         return VStack(alignment: .leading, spacing: 12) {
             Text(group.key).font(.headline.monospaced()).textSelection(.enabled)
@@ -106,21 +106,45 @@ struct BibliographyImportSheet: View {
                 preview("Incoming", metadata: entry.metadata, fields: draft.previews[index])
             }
             Divider()
-            Toggle("Skip this entry", isOn: Binding(
-                get: { skipped },
-                set: { skip in
-                    if skip { draft.skipped.insert(index) } else { draft.skipped.remove(index) }
+            Picker("Action", selection: Binding(
+                get: { resolution },
+                set: { draft.resolve($0, at: index, existing: group.existing?.reference) }
+            )) {
+                Text("Rename Incoming").tag(BibliographyImport.Resolution.rename)
+                if group.existing != nil {
+                    Text("Overwrite Existing").tag(BibliographyImport.Resolution.overwrite)
                 }
-            ))
-            .toggleStyle(.checkbox)
-            LabeledContent("Citation Key") {
-                TextField("Citation Key", text: Binding(
-                    get: { draft.key(at: index) }, set: { draft.keys[index] = $0 }
-                ))
-                .labelsHidden()
-                .font(.body.monospaced())
-                .textFieldStyle(.roundedBorder)
-                .disabled(skipped)
+                Text("Skip Incoming").tag(BibliographyImport.Resolution.skip)
+            }
+            if resolution == .rename {
+                LabeledContent("Citation Key") {
+                    TextField("Citation Key", text: Binding(
+                        get: { draft.key(at: index) }, set: { draft.keys[index] = $0 }
+                    ))
+                    .labelsHidden()
+                    .font(.body.monospaced())
+                    .textFieldStyle(.roundedBorder)
+                }
+            } else if resolution == .overwrite {
+                if group.existing?.reference.trashedAt != nil {
+                    Text("The updated reference will stay in Trash.")
+                        .foregroundStyle(.secondary)
+                }
+                if draft.archive != nil {
+                    let merge = !draft.replacingAttachments.contains(index)
+                    Toggle("Merge Attachments", isOn: Binding(
+                        get: { merge },
+                        set: { value in
+                            if value { draft.replacingAttachments.remove(index) }
+                            else { draft.replacingAttachments.insert(index) }
+                        }
+                    ))
+                    .toggleStyle(.checkbox)
+                    if !merge {
+                        Text("The incoming attachments will replace all existing attachments.")
+                            .foregroundStyle(.secondary)
+                    }
+                }
             }
             if let issue = issues[index] {
                 Text(issue).font(.callout).foregroundStyle(.red)

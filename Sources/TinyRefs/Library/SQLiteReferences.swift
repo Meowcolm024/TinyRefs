@@ -102,11 +102,22 @@ extension SQLiteLibrary {
         _ entries: [ReferenceMetadata],
         into collectionID: UUID? = nil
     ) async throws -> [BibliographicReference] {
-        try await database.write { db in try Self.importReferences(entries, into: collectionID, db: db) }
+        try await importReferences(entries, into: collectionID, overwriting: [:])
+    }
+
+    /// Overwrite targets are reviewed snapshots keyed by their incoming batch index.
+    @discardableResult
+    public func importReferences(
+        _ entries: [ReferenceMetadata], into collectionID: UUID?, overwriting: [Int: BibliographicReference]
+    ) async throws -> [BibliographicReference] {
+        try await database.write { db in
+            try Self.importReferences(entries, into: collectionID, overwriting: overwriting, db: db)
+        }
     }
 
     static func importReferences(
-        _ entries: [ReferenceMetadata], into collectionID: UUID?, db: Database
+        _ entries: [ReferenceMetadata], into collectionID: UUID?,
+        overwriting: [Int: BibliographicReference], db: Database
     ) throws -> [BibliographicReference] {
         if let collectionID { _ = try Self.requireCollection(collectionID, in: db) }
         // Match SQLite's BINARY collation, including canonically equivalent Unicode keys.
@@ -119,15 +130,21 @@ extension SQLiteLibrary {
                 .including(all: ReferenceRow.fields)
                 .asRequest(of: ReferenceWithFields.self)
                 .fetchOne(db)?.bibliographicReference
-            guard existing != nil || matches.count > 1 else { return nil }
+            guard existing != overwriting[index] || matches.count > 1 else { return nil }
             return .init(citationKey: key, existing: existing, incomingIndices: matches)
         }
         guard conflicts.isEmpty else { throw BibliographyImportConflicts(conflicts: conflicts) }
         _ = try BibLaTeX.serialize(entries)
-        return try entries.map { metadata in
-            let reference = try Self.insertReference(metadata, in: db)
+        return try entries.enumerated().map { index, metadata in
+            let reference: BibliographicReference
+            if let target = overwriting[index] {
+                let record = try Self.requireReference(target.id, in: db)
+                reference = try Self.replaceReference(record, with: metadata, in: db)
+            } else {
+                reference = try Self.insertReference(metadata, in: db)
+            }
             if let collectionID {
-                try MembershipRow(collectionID: collectionID, referenceID: reference.id).insert(db)
+                try MembershipRow(collectionID: collectionID, referenceID: reference.id).insert(db, onConflict: .ignore)
             }
             return reference
         }
@@ -177,22 +194,29 @@ extension SQLiteLibrary {
         metadata: @Sendable (Database, ReferenceRow) throws -> ReferenceMetadata
     ) async throws -> BibliographicReference {
         try await database.write { db in
-            var record = try Self.requireReference(id, in: db)
+            let record = try Self.requireReference(id, in: db)
             guard record.trashedAt == nil else { throw LibraryError.referenceInTrash(id) }
             let updated = try metadata(db, record)
             _ = try BibLaTeX.serialize(updated)
-            record.citationKey = updated.citationKey
-            record.entryType = updated.entryType
-            do {
-                try record.update(db)
-            } catch let error as DatabaseError where error.extendedResultCode == .SQLITE_CONSTRAINT_UNIQUE {
-                throw LibraryError.duplicateCitationKey(updated.citationKey)
-            }
-            try ReferenceFieldRow.filter(ReferenceFieldRow.CodingKeys.referenceID == id.databaseKey)
-                .deleteAll(db)
-            try Self.insertFields(updated.fields, for: id, in: db)
-            return BibliographicReference(id: id, metadata: updated)
+            return try Self.replaceReference(record, with: updated, in: db)
         }
+    }
+
+    private static func replaceReference(
+        _ existing: ReferenceRow, with metadata: ReferenceMetadata, in db: Database
+    ) throws -> BibliographicReference {
+        var record = existing
+        record.citationKey = metadata.citationKey
+        record.entryType = metadata.entryType
+        do {
+            try record.update(db)
+        } catch let error as DatabaseError where error.extendedResultCode == .SQLITE_CONSTRAINT_UNIQUE {
+            throw LibraryError.duplicateCitationKey(metadata.citationKey)
+        }
+        try ReferenceFieldRow.filter(ReferenceFieldRow.CodingKeys.referenceID == record.id.databaseKey).deleteAll(db)
+        try insertFields(metadata.fields, for: record.id, in: db)
+        return BibliographicReference(id: record.id, metadata: metadata,
+                                      trashedAt: record.trashedAt.map { Date(timeIntervalSince1970: TimeInterval($0)) })
     }
 
     public func moveReferenceToTrash(id: UUID) async throws {

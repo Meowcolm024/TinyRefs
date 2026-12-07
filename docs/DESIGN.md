@@ -108,7 +108,7 @@ Use a native macOS window with a unified toolbar, resizable split panes, and SF 
 
 | Pane | Purpose |
 | --- | --- |
-| Left navigator | Select **Library**, **Unfiled Items**, a collection in the hierarchy, or **Trash**. Expand collections to see their subcollections. Create, rename, move, and delete collections here. |
+| Left navigator | Select **Library**, **Unfiled Items**, or **Trash** above the **Collections** section. Expand collections to see their subcollections. Create, rename, move, and delete collections here. |
 | Center workspace | Browse and sort references in the current navigator selection. Select a row to show its details in the inspector. |
 | Right inspector | View metadata, collection memberships, and attachments. Edit metadata and manage attachments for active references. |
 
@@ -221,7 +221,9 @@ Keep filenames readable. Replace path separators and control characters when for
 
 Use **File → Import…** for BibTeX files, an `.aar` archive, or an extracted export directory. TinyRefs identifies the format from the selected path. Select one archive or directory per import, or select multiple BibTeX files. The manifest identifies the bibliography and attachment files inside an archive or directory. The importer validates the declared files, rejects duplicate or unsafe paths and links, and checks that collection memberships resolve and the collection tree has no cycles. Extra files in an extracted directory are ignored. TinyRefs creates local reference and attachment IDs and reuses collections with the same name and parent. A same-named collection under a different parent stops the import. If the current scope is a collection, the imported references also become members of it.
 
-Duplicate citation keys open the regular import conflict window. Renaming or skipping a reference in the window also applies to its attachments and memberships. The CLI reports conflicts and exits before writing the batch. Archive export stages the output and publishes it atomically to a new `.aar` file. Import commits references, attachments, and memberships as a batch, and cleans up copied files on failure.
+Duplicate citation keys open the regular import conflict window. Renaming or skipping a reference in the window also applies to its attachments and memberships. **Overwrite Existing** replaces the stored bibliographic metadata and preserves the reference ID, Trash state, and existing collection memberships. Archive overwrites append the incoming attachments in archive order by default. Clear **Merge Attachments** to replace the existing attachment set, including when the archive contains zero attachments. BibTeX overwrites keep existing attachments. If the target’s metadata changes during review, the conflict is presented again before overwriting.
+
+The CLI reports conflicts and exits before writing the batch. Archive export stages the output and publishes it atomically to a new `.aar` file. Import commits references, attachments, and memberships as a batch, and cleans up copied files on failure. Replaced attachment files are removed after the transaction commits.
 
 ## Command-line Interface
 

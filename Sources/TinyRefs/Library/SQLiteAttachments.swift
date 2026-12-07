@@ -109,7 +109,7 @@ extension SQLiteLibrary {
             .fetchAll(db)
     }
 
-    private static func nextAttachmentPosition(for referenceID: UUID, in db: Database) throws -> Int {
+    static func nextAttachmentPosition(for referenceID: UUID, in db: Database) throws -> Int {
         try Int.fetchOne(db, sql: "SELECT COALESCE(MAX(position), -1) + 1 FROM attachments WHERE reference_id = ?",
                          arguments: [referenceID.databaseKey]) ?? 0
     }
