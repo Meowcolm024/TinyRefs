@@ -84,9 +84,13 @@ private struct LibraryBrowser: View {
         }
         .onChange(of: model.filePicker) { _, choice in
             if let choice {
-                pendingPicker = choice
                 model.filePicker = nil
-                pickingFiles = true
+                if case .importBibliography = choice {
+                    chooseBibliographies(for: choice)
+                } else {
+                    pendingPicker = choice
+                    pickingFiles = true
+                }
             }
         }
         .fileImporter(
@@ -126,6 +130,18 @@ private struct LibraryBrowser: View {
         guard let (source, format) = pendingBibliographyExport else { return }
         pendingBibliographyExport = nil
         Task { model.showBibliographySavePanel(for: source, format: format) }
+    }
+
+    private func chooseBibliographies(for picker: LibraryFilePicker) {
+        let panel = NSOpenPanel()
+        panel.title = "Import"
+        panel.prompt = "Import"
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = true
+        panel.allowedContentTypes = picker.types
+        guard panel.runModal() == .OK else { return }
+        model.handleFiles(panel.urls, for: picker)
     }
 
     private var visibility: Binding<NavigationSplitViewVisibility> {

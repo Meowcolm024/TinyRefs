@@ -72,6 +72,14 @@ struct LibraryFiles: Sendable {
         }
     }
 
+    /// Publishes a staged file or directory atomically and preserves any existing destination.
+    static func publishNewItem(_ stage: URL, to destination: URL) throws {
+        guard renamex_np(stage.path, destination.path, UInt32(RENAME_EXCL)) != 0 else { return }
+        let code = errno
+        if code == EEXIST { throw LibraryError.libraryLocationExists(destination) }
+        throw NSError(domain: NSPOSIXErrorDomain, code: Int(code), userInfo: [NSFilePathErrorKey: destination.path])
+    }
+
     func fileType(at url: URL) throws -> FileAttributeType? {
         do {
             let attributes = try FileManager.default.attributesOfItem(atPath: url.path)

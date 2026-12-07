@@ -265,6 +265,7 @@ enum WindowError: LocalizedError {
     case duplicateField(String), incompleteField, expectedSingleReference, cannotOpen(String)
     case cannotCopyBibliography
     case emptyBibliographyClipboard
+    case mixedBibliographyImport
 
     var errorDescription: String? {
         switch self {
@@ -277,6 +278,7 @@ enum WindowError: LocalizedError {
         case .cannotOpen(let name): "macOS could not open '\(name)'."
         case .cannotCopyBibliography: "macOS could not copy the bibliography to the clipboard."
         case .emptyBibliographyClipboard: "The clipboard has no text to import."
+        case .mixedBibliographyImport: "Select one archive file or export folder, or select BibTeX files."
         }
     }
 }

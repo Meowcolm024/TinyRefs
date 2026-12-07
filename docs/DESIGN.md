@@ -120,7 +120,7 @@ Each search word can match the citation key or a different bibliographic field. 
 
 When macOS restores windows on relaunch, each library window reopens its own library. If there are no windows to restore, TinyRefs opens the default library. Closing the last window leaves TinyRefs running. Clicking its Dock icon then opens the default library.
 
-Use **Export…** in the toolbar or the **File** menu to choose a scope and either **BibTeX** or **JSON**. Click **Continue** to choose a destination in the standard macOS Save panel. **Library**, **Unfiled Items**, and collection exports include active references in the chosen scope, regardless of the current search. Collections export their direct members. **Selected References** is available when rows are selected. JSON uses the same metadata format as the CLI export.
+Use **Export…** in the toolbar or the **File** menu to choose a scope and **BibTeX**, **JSON**, or **Apple Archive**. Click **Continue** to choose a destination in the standard macOS Save panel. **Library**, **Unfiled Items**, and collection exports include active references in the chosen scope, regardless of the current search. Collections export their direct members. **Selected References** is available when rows are selected. JSON uses the same metadata format as the CLI export.
 
 Right-click a collection or selected references to open the same dialog with the scope preselected.
 
@@ -141,7 +141,8 @@ Use **Move to Trash** on an active reference to send it to the library Trash. In
 | Dragged item | Drop target | Result |
 | --- | --- | --- |
 | BibTeX or BibLaTeX `.bib` files from Finder | **Library**, **Unfiled Items**, a collection, or the center reference list for any of those views | Run the shared importer. A drop on a collection adds the imported references to it. A drop on the center reference list uses the current navigator selection. |
-| Regular files from Finder | An active reference row in the center list or its attachment area in the inspector | Copy each file into the managed library and attach it to the target reference. |
+| One TinyRefs Apple Archive or extracted export folder from Finder | **Library**, **Unfiled Items**, a collection, or anywhere in the center reference list for those views | Import the references, attachments, and collections from the manifest. A drop on a collection adds the imported references to it. A drop on the center reference list uses the current navigator selection. |
+| Regular files from Finder | An active reference row in the center list or its attachment area in the inspector | Copy each file into the managed library and attach it to the target reference. The center list treats TinyRefs archives as imports. |
 | Active reference rows | A collection in the navigator | Add the references to that collection while keeping their existing memberships. |
 | References in Trash | **Library** or a collection in the navigator | Restore the references and their existing memberships. A drop on a collection also adds them to that collection. |
 | Reference rows | Finder | Export the dragged references to a `.bib` file. A single reference uses its citation key as the filename. |
@@ -176,6 +177,52 @@ Import each file in a single database transaction, including memberships when th
 
 Automatic export to a configured `.bib` file may be added later.
 
+### Apple Archive exchange format
+
+TinyRefs writes an LZFSE-compressed Apple Archive (`.aar`). Its contents are an ordinary directory with a required `manifest.json` at the root. Each exported reference gets a folder named after its citation key, a UTF-8 `.bib` file containing one entry, and its available attachments. For example:
+
+```text
+manifest.json
+Knuth1973/
+  Knuth1973.bib
+  paper.pdf
+  paper (2).pdf
+  note.txt
+```
+
+Keep filenames readable. Replace path separators and control characters when forming exported names, and shorten overly long names. Treat case and canonically equivalent Unicode names as collisions. Reserve the original candidate names and the bibliography filename before choosing numbered suffixes. Use `name (2).ext`, `name (3).ext`, and so on, skipping any name already reserved. Apply the same collision rule to reference folders, with `manifest.json` reserved at the root. The citation key in the bibliography and the original attachment filename in the manifest retain their original spelling.
+
+#### Manifest v1
+
+```json
+{
+  "format": "tinyrefs-export",
+  "schema_version": 1,
+  "references": [
+    {
+      "bib": "Knuth1973/Knuth1973.bib",
+      "attachments": [
+        { "file": "paper.pdf", "original_filename": "paper.pdf" },
+        { "file": "paper (2).pdf", "original_filename": "paper.pdf" }
+      ],
+      "collection_ids": ["reading-list"]
+    }
+  ],
+  "collections": [
+    { "id": "reading-list", "name": "Reading List", "parent_id": null }
+  ]
+}
+```
+
+- The integer `schema_version` is independent of the app version, SQLite migrations, and archive compression. Readers ignore unknown JSON properties. Bump the version for new required fields or changed semantics. Readers reject unsupported versions.
+- Each `bib` path is relative to the root and has exactly two components. Each attachment `file` is a basename relative to its reference folder. Attachment order is the array order. A null `file` records a file already missing at export. Export and import warn about these records.
+- Collection IDs identify collections within the manifest. `collection_ids` lists a reference’s direct memberships, and `parent_id` identifies a parent collection or is null. The arrays are empty when there are no records. Archives carry the same fields as an ordinary BibLaTeX export, including citation keys and custom fields.
+- Library export includes all active references and the full collection tree, including empty collections. A collection export includes its active direct members, the chosen collection, and its ancestors. Selected references carry their memberships and the ancestors needed to recreate the hierarchy. Unfiled Items carries no collections.
+
+Use **File → Import…** for BibTeX files, an `.aar` archive, or an extracted export directory. TinyRefs identifies the format from the selected path. Select one archive or directory per import, or select multiple BibTeX files. The manifest identifies the bibliography and attachment files inside an archive or directory. The importer validates the declared files, rejects duplicate or unsafe paths and links, and checks that collection memberships resolve and the collection tree has no cycles. Extra files in an extracted directory are ignored. TinyRefs creates local reference and attachment IDs and reuses collections with the same name and parent. A same-named collection under a different parent stops the import. If the current scope is a collection, the imported references also become members of it.
+
+Duplicate citation keys open the regular import conflict window. Renaming or skipping a reference in the window also applies to its attachments and memberships. The CLI reports conflicts and exits before writing the batch. Archive export stages the output and publishes it atomically to a new `.aar` file. Import commits references, attachments, and memberships as a batch, and cleans up copied files on failure.
+
 ## Command-line Interface
 
 `tinyrefs` uses Swift Argument Parser and calls the shared library operations. Use `--database <directory>` before a storage command or with its options to select the library directory. The path may be absolute or relative to the current working directory. Most commands create `library.sqlite` and `attachments/` in that directory if needed. `backup` requires an existing library. Omit the option to use `~/Library/Application Support/TinyRefs`. Commands write results to stdout and report errors on stderr with a nonzero exit status.
@@ -189,8 +236,10 @@ Commands identify references and attachments by UUID. Collection commands use ex
 | `import <file> [--collection <name>]` | Import a `.bib` file or use `-` for stdin. Import the entire input in one transaction and print one new reference UUID per line. |
 | `import --json <file> [--collection <name>]` | Import reference metadata in the format produced by `export --json`. Use `-` for stdin. |
 | `import --preview [--json] <file>` | Print a JSON preview of BibLaTeX or JSON input without opening the library. Use `-` for stdin. |
+| `import <archive.aar or extracted directory>` | Import references, attachment files, and collection memberships from a TinyRefs export. |
 | `export [<file>] [--collection <name> or --ids-from <file>]` | Export active references as BibLaTeX. Print to stdout when the destination is omitted or is `-`. Write named destinations atomically. |
 | `export --json` | Apply the same selection and destination options and emit the metadata JSON format used by the import preview. |
+| `export --archive <file.aar> [--collection <name> or --ids-from <file>]` | Export a selection with its attachments and manifest as a new Apple Archive file. |
 | `query [<text>]` | List references or search by citation key and bibliographic fields. Print tab-separated UUID, citation key, entry type, and title when available. |
 | `query --ids [<text>]` | Print one lowercase reference UUID per line. |
 | `query --json [<text>]` | Print an array with `id`, `citation_key`, and `entry_type` per reference. Optional `title` is the stored BibLaTeX expression. Optional `trashed_at` is an ISO 8601 timestamp. |

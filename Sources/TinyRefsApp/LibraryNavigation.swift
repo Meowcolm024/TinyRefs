@@ -167,7 +167,7 @@ struct ReferenceTable: View {
                     TableRow(row)
                         .draggable(ReferenceDragItem(references: [row.reference], libraryDirectory: model.libraryDirectory))
                         .dropDestination(for: URL.self) { urls in
-                            _ = model.dropFiles(urls, on: row.reference)
+                            _ = model.dropOnReferenceRow(urls, reference: row.reference)
                         }
                 } else {
                     TableRow(row)

@@ -1,4 +1,3 @@
-import Darwin
 import Foundation
 import GRDB
 
@@ -40,11 +39,7 @@ extension SQLiteLibrary {
 
                 // Publish on the same volume without replacing a concurrently created destination.
                 let target = parent.appendingPathComponent(destination.lastPathComponent, isDirectory: true)
-                if renamex_np(stage.path, target.path, UInt32(RENAME_EXCL)) != 0 {
-                    let code = errno
-                    if code == EEXIST { throw LibraryError.libraryLocationExists(destination) }
-                    throw NSError(domain: NSPOSIXErrorDomain, code: Int(code), userInfo: [NSFilePathErrorKey: target.path])
-                }
+                try LibraryFiles.publishNewItem(stage, to: target)
                 return missing
             } catch let backupError {
                 do { try manager.removeItem(at: stage) } catch {

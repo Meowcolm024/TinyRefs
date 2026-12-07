@@ -970,6 +970,79 @@ func bibliographyConflictReviewGroupsThreeEntries(keyAlreadyStored: Bool) async 
 }
 
 @MainActor
+@Test(arguments: [false, true])
+func archiveConflictsKeepAttachmentsWithRenamedReferencesAndSkipTheRest(extracted: Bool) async throws {
+    try await withTemporaryLibrary { @MainActor target, directory in
+        let source = try SQLiteLibrary(directory: directory.appendingPathComponent("Source"))
+        let collection = try await source.createCollection(named: "Reading List")
+        let renamed = try await source.createReference(.init(citationKey: "Rename", entryType: "book"))
+        let skipped = try await source.createReference(.init(citationKey: "Skip", entryType: "book"))
+        try await source.addReferences([renamed.id, skipped.id], to: collection.id)
+
+        let note = directory.appendingPathComponent("note.txt")
+        try Data("archive note".utf8).write(to: note)
+        try await source.attachFile(at: note, to: renamed.id)
+        try await source.attachFile(at: note, to: skipped.id)
+        let archive = directory.appendingPathComponent("Reading List.aar")
+        _ = try await source.exportBibliographyArchive(.scope(.library), to: archive)
+        _ = try await target.createReference(renamed.metadata)
+        _ = try await target.createReference(skipped.metadata)
+
+        let model = LibraryWindowModel(store: target)
+        let unpacked = try DirectoryBibliographyImport(contentsOf: archive)
+        defer { withExtendedLifetime(unpacked) {} }
+        model.handleFiles([extracted ? unpacked.directory : archive], for: .importBibliography(.library))
+        try await waitForRevision(1, in: model)
+        let draft = try #require(model.bibliographyImport)
+        #expect(draft.groups.map(\.key) == ["Rename", "Skip"])
+        #expect(try await target.collections().isEmpty)
+        draft.keys[0] = "RenamedInReview"
+        draft.skipped.insert(1)
+        await model.finishBibliographyImport(draft)
+        #expect(model.bibliographyImport == nil)
+
+        let refs = try await target.references(in: .library)
+        #expect(refs.map(\.metadata.citationKey) == ["Rename", "RenamedInReview", "Skip"])
+        let imported = try #require(refs.first { $0.metadata.citationKey == "RenamedInReview" })
+        let attachments = try await target.attachments(for: imported.id)
+        #expect(attachments.map(\.originalFilename) == ["note.txt"])
+        let restoredCollection = try #require(try await target.collections().first)
+        #expect(try await target.references(in: .collection(restoredCollection.id)) == [imported])
+    }
+}
+
+private enum ArchiveDropTarget: CaseIterable {
+    case referenceList, referenceRow, collection
+}
+
+@Test(arguments: ArchiveDropTarget.allCases)
+private func draggingAnArchiveImportsItsReferences(dropTarget: ArchiveDropTarget) async throws {
+    try await withTemporaryLibrary { @MainActor target, directory in
+        let source = try SQLiteLibrary(directory: directory.appendingPathComponent("Source"))
+        let entry = try await source.createReference(.init(citationKey: "Incoming", entryType: "book"))
+        let archive = directory.appendingPathComponent("Selection.aar")
+        _ = try await source.exportBibliographyArchive(.references([entry.id]), to: archive)
+
+        let existing = try await target.createReference(.init(citationKey: "Existing", entryType: "book"))
+        let collection = try await target.createCollection(named: "Reading List")
+        let model = LibraryWindowModel(store: target)
+        model.selectScope(.collection(collection.id))
+
+        let accepted: Bool
+        switch dropTarget {
+        case .referenceList: accepted = model.dropBibliographies([archive], in: model.tableScope)
+        case .referenceRow: accepted = model.dropOnReferenceRow([archive], reference: existing)
+        case .collection: accepted = model.dropInCollections([.bibliography(archive)], collectionID: collection.id)
+        }
+        try #require(accepted)
+        try await waitForRevision(1, in: model)
+        #expect(model.notice == nil)
+        #expect(try await target.attachments(for: existing.id).isEmpty)
+        #expect(try await target.references(in: .collection(collection.id)).map(\.metadata) == [entry.metadata])
+    }
+}
+
+@MainActor
 private func waitForRevision(_ revision: Int, in model: LibraryWindowModel) async throws {
     let clock = ContinuousClock()
     let deadline = clock.now + .seconds(5)

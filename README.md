@@ -78,6 +78,19 @@ A CLI import with duplicate citation keys reports all conflicting keys to
 stderr and exits with an error before saving any entries. When a key belongs
 to a stored reference, the diagnostic includes its UUID.
 
+### Share references and attachments
+
+Choose **Apple Archive** in **Export…** to save the selected scope as an `.aar`
+file. When extracted, it contains one folder per reference with a `.bib` file,
+the attachments, and a root `manifest.json` that describes how to import them.
+Use **File → Import…** and select the archive or its extracted folder. You can
+also drag an archive onto the reference list or a collection.
+
+```sh
+"$tinyrefs" export --archive --collection "Reading List" "Reading List.aar"
+"$tinyrefs" import --database "Other Library" "Reading List.aar"
+```
+
 ### Back up a library
 
 `backup` copies the SQLite database and available attachments into a standalone

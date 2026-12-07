@@ -5,28 +5,50 @@ import TinyRefs
 struct ExportCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "export",
-        abstract: "Export active references as BibLaTeX or JSON."
+        abstract: "Export active references as BibLaTeX, JSON, or an Apple Archive with attachments."
     )
 
     @OptionGroup var databaseOptions: DatabaseOptions
     @OptionGroup var idInput: ReferenceIDInput
-    @Argument(help: "The destination file. Omit or use '-' for stdout.",
-              completion: .file(extensions: ["bib", "json"]))
+    @Argument(help: "The destination file. Omit or use '-' for text on stdout.",
+              completion: .file(extensions: ["bib", "json", "aar"]))
     var file: String?
     @Option(help: "Export active references in this collection.")
     var collection: String?
     @Flag(help: "Export the shared reference metadata as JSON.")
     var json = false
+    @Flag(help: "Export to an Apple Archive (.aar) with attachments and a manifest.")
+    var archive = false
 
     func validate() throws {
         if collection != nil, idInput.idsFrom != nil {
             throw ValidationError("Choose either --collection or --ids-from.")
         }
+        if archive {
+            guard !json else { throw ValidationError("Choose either --archive or --json.") }
+            guard let file, !file.isEmpty, file != "-" else {
+                throw ValidationError("Archive export requires a destination file.")
+            }
+        }
     }
 
     func run() async throws {
         let ids = try idInput.read()
-        let library = try databaseOptions.openLibrary()
+        let library = try databaseOptions.openLibrary(requireExisting: archive)
+        if archive, let file {
+            let selection: BibliographyExportSelection
+            if let ids {
+                selection = .references(ids)
+            } else if let collection {
+                let selected = try await requireCollection(named: collection, in: library)
+                selection = .scope(.collection(selected.id))
+            } else {
+                selection = .scope(.library)
+            }
+            let destination = URL(fileURLWithPath: (file as NSString).expandingTildeInPath)
+            try warnAboutMissingAttachments(await library.exportBibliographyArchive(selection, to: destination))
+            return
+        }
         let destination = file.flatMap { $0 == "-" ? nil : URL(fileURLWithPath: $0) }
         if let destination { try validateDestination(destination, in: library) }
 

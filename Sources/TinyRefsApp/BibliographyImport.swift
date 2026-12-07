@@ -19,6 +19,7 @@ final class BibliographyImport: Identifiable {
 
     let collectionID: UUID?
     let entries: [Entry]
+    let archive: DirectoryBibliographyImport?
     private(set) var groups: [Group] = []
     private(set) var previews: [Int: StructuredBibliographyFields] = [:]
     private var occupied: Set<Data> = []
@@ -26,9 +27,10 @@ final class BibliographyImport: Identifiable {
     var skipped: Set<Int> = []
     var error: String?
 
-    init(entries: [Entry], collectionID: UUID?) {
+    init(entries: [Entry], collectionID: UUID?, archive: DirectoryBibliographyImport? = nil) {
         self.entries = entries
         self.collectionID = collectionID
+        self.archive = archive
     }
 
     var importCount: Int { entries.count - skipped.count }
@@ -68,6 +70,18 @@ final class BibliographyImport: Identifiable {
             metadata.citationKey = key(at: index)
             return metadata
         }
+    }
+
+    func submit(at indices: [Int], in store: any LibraryStore) async throws -> [String] {
+        if let archive {
+            guard let library = store as? SQLiteLibrary else { throw WindowError.libraryUnavailable }
+            let accessed = archive.directory.startAccessingSecurityScopedResource()
+            defer { if accessed { archive.directory.stopAccessingSecurityScopedResource() } }
+            try await library.importDirectoryBibliography(archive, into: collectionID, skipping: skipped, citationKeys: keys)
+            return archive.missingAttachmentNames(skipping: skipped)
+        }
+        try await store.importReferences(submittedEntries(at: indices), into: collectionID)
+        return []
     }
 
     func review(_ conflicts: BibliographyImportConflicts, submitted: [Int], in store: any LibraryStore) async throws {
@@ -111,10 +125,25 @@ final class BibliographyImport: Identifiable {
 
 extension LibraryWindowModel {
     func importBibliographies(_ urls: [URL], into collectionID: UUID?) {
-        guard bibliographyImport == nil else { return }
+        guard bibliographyImport == nil, !urls.isEmpty else { return }
         run { store in
-            let entries = try await Task.detached(priority: .userInitiated) {
-                try urls.flatMap { url in
+            let (entries, archive) = try await Task.detached(priority: .userInitiated) {
+                let archiveURL = urls.first { url in
+                    let accessed = url.startAccessingSecurityScopedResource()
+                    defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+                    return DirectoryBibliographyImport.matches(url)
+                }
+                if let url = archiveURL {
+                    guard urls.count == 1 else { throw WindowError.mixedBibliographyImport }
+                    let accessed = url.startAccessingSecurityScopedResource()
+                    defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+                    let archive = try DirectoryBibliographyImport(contentsOf: url)
+                    let entries = archive.references.enumerated().map { offset, metadata in
+                        BibliographyImport.Entry(source: url.lastPathComponent, number: offset + 1, metadata: metadata)
+                    }
+                    return (entries, Optional(archive))
+                }
+                let entries = try urls.flatMap { url in
                     let accessed = url.startAccessingSecurityScopedResource()
                     defer { if accessed { url.stopAccessingSecurityScopedResource() } }
                     let candidates = try BibLaTeX.importCandidates(from: Data(contentsOf: url))
@@ -122,15 +151,19 @@ extension LibraryWindowModel {
                         BibliographyImport.Entry(source: url.lastPathComponent, number: offset + 1, metadata: metadata)
                     }
                 }
+                return (entries, nil)
             }.value
-            let draft = BibliographyImport(entries: entries, collectionID: collectionID)
-            let indices = Array(entries.indices)
-            do {
-                try await store.importReferences(draft.submittedEntries(at: indices), into: collectionID)
-            } catch let conflicts as BibliographyImportConflicts {
-                try await draft.review(conflicts, submitted: indices, in: store)
-                self.bibliographyImport = draft
-            }
+            try await self.startBibliographyImport(.init(entries: entries, collectionID: collectionID, archive: archive), in: store)
+        }
+    }
+
+    private func startBibliographyImport(_ draft: BibliographyImport, in store: any LibraryStore) async throws {
+        let indices = Array(draft.entries.indices)
+        do {
+            showMissingImportedAttachments(try await draft.submit(at: indices, in: store))
+        } catch let conflicts as BibliographyImportConflicts {
+            try await draft.review(conflicts, submitted: indices, in: store)
+            bibliographyImport = draft
         }
     }
 
@@ -145,8 +178,9 @@ extension LibraryWindowModel {
             try await perform { store in
                 let indices = draft.entries.indices.filter { !draft.skipped.contains($0) }
                 do {
-                    try await store.importReferences(draft.submittedEntries(at: indices), into: draft.collectionID)
+                    let missing = try await draft.submit(at: indices, in: store)
                     bibliographyImport = nil
+                    showMissingImportedAttachments(missing)
                 } catch let conflicts as BibliographyImportConflicts {
                     try await draft.review(conflicts, submitted: indices, in: store)
                     draft.error = "The library changed during review. Check the updated conflicts."
@@ -155,5 +189,12 @@ extension LibraryWindowModel {
         } catch {
             draft.error = error.localizedDescription
         }
+    }
+
+    private func showMissingImportedAttachments(_ names: [String]) {
+        guard !names.isEmpty else { return }
+        let filenames = names.sorted().joined(separator: "\n")
+        notice = WindowNotice(title: "Archive Import Complete",
+                              message: "These attachment files were already missing from the export:\n\(filenames)")
     }
 }

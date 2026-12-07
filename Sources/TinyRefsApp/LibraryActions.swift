@@ -89,7 +89,8 @@ enum LibraryFilePicker: Equatable {
 
     var types: [UTType] {
         switch self {
-        case .importBibliography: [UTType(filenameExtension: "bib") ?? .item]
+        case .importBibliography:
+            [BibliographyExportFormat.bibTeX.contentType, BibliographyExportFormat.archive.contentType, .folder]
         case .attach: [.item]
         }
     }
@@ -98,13 +99,21 @@ enum LibraryFilePicker: Equatable {
 enum BibliographyExportFormat: String, CaseIterable, Sendable {
     case bibTeX = "BibTeX"
     case json = "JSON"
+    case archive = "Apple Archive"
 
-    var fileExtension: String { self == .bibTeX ? "bib" : "json" }
+    var fileExtension: String {
+        switch self {
+        case .bibTeX: "bib"
+        case .json: "json"
+        case .archive: "aar"
+        }
+    }
 
     var contentType: UTType {
         switch self {
         case .bibTeX: UTType(filenameExtension: fileExtension) ?? .plainText
         case .json: .json
+        case .archive: UTType(filenameExtension: fileExtension, conformingTo: .archive) ?? .archive
         }
     }
 }
@@ -121,6 +130,15 @@ enum BibliographyExportSource: Equatable, Sendable {
         case .unfiled: "Unfiled Items"
         case .collection(let collection): collection.name
         case .selection: "Selected References"
+        }
+    }
+
+    var archiveSelection: BibliographyExportSelection {
+        switch self {
+        case .library: .scope(.library)
+        case .unfiled: .scope(.unfiled)
+        case .collection(let collection): .scope(.collection(collection.id))
+        case .selection(let references): .references(references.map(\.id))
         }
     }
 
@@ -164,8 +182,15 @@ extension LibraryWindowModel {
         defer { working = false }
 
         do {
-            let accessed = destination.startAccessingSecurityScopedResource()
-            defer { if accessed { destination.stopAccessingSecurityScopedResource() } }
+            let accessURL = format == .archive ? destination.deletingLastPathComponent() : destination
+            let accessed = accessURL.startAccessingSecurityScopedResource()
+            defer { if accessed { accessURL.stopAccessingSecurityScopedResource() } }
+            if format == .archive {
+                guard let library = store as? SQLiteLibrary else { throw WindowError.libraryUnavailable }
+                let missing = try await library.exportBibliographyArchive(source.archiveSelection, to: destination)
+                showMissingExportAttachments(missing, destination: destination)
+                return
+            }
             try await Task.detached {
                 let references: [BibliographicReference]
                 switch source {
@@ -179,13 +204,17 @@ extension LibraryWindowModel {
                     references = selection
                 }
                 let metadata = references.map(\.metadata)
-                let text = switch format {
-                case .bibTeX: try BibLaTeX.serialize(metadata)
-                case .json: try BibLaTeX.structuredJSON(for: metadata)
-                }
+                let text = try format == .json ? BibLaTeX.structuredJSON(for: metadata) : BibLaTeX.serialize(metadata)
                 try Data(text.utf8).write(to: destination, options: .atomic)
             }.value
         } catch { report(error) }
+    }
+
+    private func showMissingExportAttachments(_ missing: [AttachmentRecord], destination: URL) {
+        guard !missing.isEmpty else { return }
+        let filenames = missing.map(\.originalFilename).sorted().joined(separator: "\n")
+        notice = WindowNotice(title: "Archive Export Complete",
+                              message: "Saved to \(destination.path).\n\nMissing attachment files\n\(filenames)")
     }
 
     func importFromClipboard(_ pasteboard: NSPasteboard = .general) {
@@ -366,8 +395,11 @@ extension LibraryWindowModel {
     }
 
     func dropBibliographies(_ urls: [URL], in scope: ReferenceScope) -> Bool {
-        guard !working, bibliographyImport == nil, scope.allowsImport, !urls.isEmpty,
-              urls.allSatisfy({ $0.isFileURL && $0.pathExtension.lowercased() == "bib" }) else { return false }
+        guard !working, bibliographyImport == nil, scope.allowsImport, !urls.isEmpty, urls.allSatisfy(\.isFileURL) else {
+            return false
+        }
+        guard urls.allSatisfy({ $0.pathExtension.lowercased() == "bib" })
+            || (urls.count == 1 && urls.contains(where: DirectoryBibliographyImport.matches)) else { return false }
         handleFiles(urls, for: .importBibliography(scope))
         return true
     }
@@ -376,6 +408,13 @@ extension LibraryWindowModel {
         guard !working, reference.trashedAt == nil, !urls.isEmpty, urls.allSatisfy(\.isFileURL) else { return false }
         handleFiles(urls, for: .attach(reference.id))
         return true
+    }
+
+    func dropOnReferenceRow(_ urls: [URL], reference: BibliographicReference) -> Bool {
+        if urls.contains(where: DirectoryBibliographyImport.matches) {
+            return dropBibliographies(urls, in: tableScope)
+        }
+        return dropFiles(urls, on: reference)
     }
 
     func quickLookAttachment(for request: DetailsRequest) async throws -> URL? {

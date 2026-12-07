@@ -18,14 +18,16 @@ extension SQLiteLibrary {
 
     /// Looks up active references in the requested order using a single database read.
     public func activeReferences(ids: [UUID]) async throws -> [BibliographicReference] {
-        try await database.read { db in
-            try ids.map { id in
-                guard let reference = try Self.fetchReference(id, in: db) else {
-                    throw LibraryError.referenceNotFound(id)
-                }
-                guard reference.trashedAt == nil else { throw LibraryError.referenceInTrash(id) }
-                return reference
+        try await database.read { db in try Self.activeReferences(ids: ids, in: db) }
+    }
+
+    static func activeReferences(ids: [UUID], in db: Database) throws -> [BibliographicReference] {
+        try ids.map { id in
+            guard let reference = try Self.fetchReference(id, in: db) else {
+                throw LibraryError.referenceNotFound(id)
             }
+            guard reference.trashedAt == nil else { throw LibraryError.referenceInTrash(id) }
+            return reference
         }
     }
 
@@ -33,42 +35,46 @@ extension SQLiteLibrary {
         in scope: ReferenceScope,
         matching text: String? = nil
     ) async throws -> [BibliographicReference] {
-        try await database.read { db in
-            let id = ReferenceRow.CodingKeys.id
-            let trashedAt = ReferenceRow.CodingKeys.trashedAt
-            let memberIDs = MembershipRow.select(MembershipRow.CodingKeys.referenceID)
-            var request = ReferenceRow.all()
-            switch scope {
-            case .library:
-                request = request.filter(trashedAt == nil)
-            case .unfiled:
-                request = request.filter(trashedAt == nil && !memberIDs.sqlSubquery.contains(id))
-            case .trash:
-                request = request.filter(trashedAt != nil)
-            case .collection(let collectionID):
-                let collectionMembers = memberIDs.filter(
-                    MembershipRow.CodingKeys.collectionID == collectionID.databaseKey
-                )
-                request = request.filter(trashedAt == nil && collectionMembers.sqlSubquery.contains(id))
-            }
+        try await database.read { db in try Self.references(in: scope, matching: text, db: db) }
+    }
 
-            for word in (text ?? "").lowercased().split(whereSeparator: \.isWhitespace) {
-                let term = String(word)
-                let fieldMatches = ReferenceFieldRow
-                    .filter(Self.containsText(ReferenceFieldRow.CodingKeys.value, term))
-                    .select(ReferenceFieldRow.CodingKeys.referenceID)
-                request = request.filter(
-                    Self.containsText(ReferenceRow.CodingKeys.citationKey, term)
-                        || fieldMatches.sqlSubquery.contains(id)
-                )
-            }
-
-            return try request.order(ReferenceRow.CodingKeys.citationKey)
-                .including(all: ReferenceRow.fields)
-                .asRequest(of: ReferenceWithFields.self)
-                .fetchAll(db)
-                .map(\.bibliographicReference)
+    static func references(
+        in scope: ReferenceScope, matching text: String? = nil, db: Database
+    ) throws -> [BibliographicReference] {
+        let id = ReferenceRow.CodingKeys.id
+        let trashedAt = ReferenceRow.CodingKeys.trashedAt
+        let memberIDs = MembershipRow.select(MembershipRow.CodingKeys.referenceID)
+        var request = ReferenceRow.all()
+        switch scope {
+        case .library:
+            request = request.filter(trashedAt == nil)
+        case .unfiled:
+            request = request.filter(trashedAt == nil && !memberIDs.sqlSubquery.contains(id))
+        case .trash:
+            request = request.filter(trashedAt != nil)
+        case .collection(let collectionID):
+            let collectionMembers = memberIDs.filter(
+                MembershipRow.CodingKeys.collectionID == collectionID.databaseKey
+            )
+            request = request.filter(trashedAt == nil && collectionMembers.sqlSubquery.contains(id))
         }
+
+        for word in (text ?? "").lowercased().split(whereSeparator: \.isWhitespace) {
+            let term = String(word)
+            let fieldMatches = ReferenceFieldRow
+                .filter(Self.containsText(ReferenceFieldRow.CodingKeys.value, term))
+                .select(ReferenceFieldRow.CodingKeys.referenceID)
+            request = request.filter(
+                Self.containsText(ReferenceRow.CodingKeys.citationKey, term)
+                    || fieldMatches.sqlSubquery.contains(id)
+            )
+        }
+
+        return try request.order(ReferenceRow.CodingKeys.citationKey)
+            .including(all: ReferenceRow.fields)
+            .asRequest(of: ReferenceWithFields.self)
+            .fetchAll(db)
+            .map(\.bibliographicReference)
     }
 
     @discardableResult
@@ -96,30 +102,34 @@ extension SQLiteLibrary {
         _ entries: [ReferenceMetadata],
         into collectionID: UUID? = nil
     ) async throws -> [BibliographicReference] {
-        return try await database.write { db in
-            if let collectionID { _ = try Self.requireCollection(collectionID, in: db) }
-            // Match SQLite's BINARY collation, including canonically equivalent Unicode keys.
-            let keys = entries.map { Data($0.citationKey.utf8) }
-            let indices = Dictionary(grouping: entries.indices, by: { keys[$0] })
-            let conflicts = try entries.indices.compactMap { index -> BibliographyImportConflicts.Conflict? in
-                guard let matches = indices[keys[index]], matches.first == index else { return nil }
-                let key = entries[index].citationKey
-                let existing = try ReferenceRow.filter(ReferenceRow.CodingKeys.citationKey == key)
-                    .including(all: ReferenceRow.fields)
-                    .asRequest(of: ReferenceWithFields.self)
-                    .fetchOne(db)?.bibliographicReference
-                guard existing != nil || matches.count > 1 else { return nil }
-                return .init(citationKey: key, existing: existing, incomingIndices: matches)
+        try await database.write { db in try Self.importReferences(entries, into: collectionID, db: db) }
+    }
+
+    static func importReferences(
+        _ entries: [ReferenceMetadata], into collectionID: UUID?, db: Database
+    ) throws -> [BibliographicReference] {
+        if let collectionID { _ = try Self.requireCollection(collectionID, in: db) }
+        // Match SQLite's BINARY collation, including canonically equivalent Unicode keys.
+        let keys = entries.map { Data($0.citationKey.utf8) }
+        let indices = Dictionary(grouping: entries.indices, by: { keys[$0] })
+        let conflicts = try entries.indices.compactMap { index -> BibliographyImportConflicts.Conflict? in
+            guard let matches = indices[keys[index]], matches.first == index else { return nil }
+            let key = entries[index].citationKey
+            let existing = try ReferenceRow.filter(ReferenceRow.CodingKeys.citationKey == key)
+                .including(all: ReferenceRow.fields)
+                .asRequest(of: ReferenceWithFields.self)
+                .fetchOne(db)?.bibliographicReference
+            guard existing != nil || matches.count > 1 else { return nil }
+            return .init(citationKey: key, existing: existing, incomingIndices: matches)
+        }
+        guard conflicts.isEmpty else { throw BibliographyImportConflicts(conflicts: conflicts) }
+        _ = try BibLaTeX.serialize(entries)
+        return try entries.map { metadata in
+            let reference = try Self.insertReference(metadata, in: db)
+            if let collectionID {
+                try MembershipRow(collectionID: collectionID, referenceID: reference.id).insert(db)
             }
-            guard conflicts.isEmpty else { throw BibliographyImportConflicts(conflicts: conflicts) }
-            _ = try BibLaTeX.serialize(entries)
-            return try entries.map { metadata in
-                let reference = try Self.insertReference(metadata, in: db)
-                if let collectionID {
-                    try MembershipRow(collectionID: collectionID, referenceID: reference.id).insert(db)
-                }
-                return reference
-            }
+            return reference
         }
     }
 
