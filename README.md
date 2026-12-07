@@ -78,6 +78,20 @@ A CLI import with duplicate citation keys reports all conflicting keys to
 stderr and exits with an error before saving any entries. When a key belongs
 to a stored reference, the diagnostic includes its UUID.
 
+### Back up a library
+
+`backup` copies the SQLite database and available attachments into a standalone
+library. Choose an unused folder name under an existing directory outside the
+source library. Use `--database` to select a source other than the default library.
+
+```sh
+"$tinyrefs" backup "$HOME/Documents/TinyRefs Backup"
+"$tinyrefs" backup --database "Research Library" "Research Backup"
+```
+
+The command prints the backup path and warns on stderr about any missing
+attachment files. Open the copy with **File → Open Library…**.
+
 ## Library storage
 
 The SwiftUI app and CLI share a local library at

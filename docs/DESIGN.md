@@ -90,6 +90,8 @@ When adding a file, stage the copy inside the library, move it to its final path
 
 Choose an unused folder name outside the source library. TinyRefs publishes the folder after the database and attachment copies finish. **File → Open Library…** can open the backup as a separate library.
 
+`tinyrefs backup <destination>` uses the same backup operation and prints the destination path. Use `--database` to select an existing source library. Missing attachment files produce warnings on stderr and the standalone copy is still saved.
+
 TODO — Add a restore workflow that can overwrite an existing library or merge a backup into it.
 
 ### Moving an entry to macOS Trash
@@ -151,7 +153,7 @@ Highlight valid drop targets during a drag and show import or attachment errors 
 
 In the inspector, use **Move Up** or **Move Down** in an attachment’s menu to set its priority. Existing libraries keep their filename order until reordered. Newly added or reassigned attachments go last.
 
-Press **Space** with one reference selected to Quick Look the first available attachment in the saved order. Double-click a reference row or choose **Open Attachment in Default App** to open that same file in its default macOS application. When there are no available files, double-click shows the inspector.
+A paperclip in the reference list indicates that at least one attachment is available to open. Press **Space** with one reference selected to Quick Look the first available attachment in the saved order. Double-click a reference row or choose **Open Attachment in Default App** to open that same file in its default macOS application. When there are no available files, double-click shows the inspector.
 
 Opening an attachment from the inspector sends PDFs to Preview and other files to their default macOS applications. **Show in Finder** selects the managed copy. TinyRefs reports missing files for either action.
 
@@ -176,7 +178,7 @@ Automatic export to a configured `.bib` file may be added later.
 
 ## Command-line Interface
 
-`tinyrefs` uses Swift Argument Parser and calls the shared library operations. Use `--database <directory>` before a storage command or with its options to select the library directory. The path may be absolute or relative to the current working directory. TinyRefs creates `library.sqlite` and `attachments/` in that directory if needed. Omit the option to use `~/Library/Application Support/TinyRefs`. Commands write results to stdout and report errors on stderr with a nonzero exit status.
+`tinyrefs` uses Swift Argument Parser and calls the shared library operations. Use `--database <directory>` before a storage command or with its options to select the library directory. The path may be absolute or relative to the current working directory. Most commands create `library.sqlite` and `attachments/` in that directory if needed. `backup` requires an existing library. Omit the option to use `~/Library/Application Support/TinyRefs`. Commands write results to stdout and report errors on stderr with a nonzero exit status.
 
 Commands identify references and attachments by UUID. Collection commands use exact, case-sensitive names. Quote names and paths that contain spaces.
 

@@ -21,7 +21,7 @@ private func importFixture(_ filename: String) throws -> [ImportedReference] {
 }
 
 @Test func importBarendregtBibliography() throws {
-    let entries = try importFixture("Barendregt1993.bib")
+    let entries = try importFixture("Barendregt1983.bib")
     #expect(entries.count == 1)
     let article = try #require(entries.first)
     #expect(article.citationKey == "Barendregt1983")

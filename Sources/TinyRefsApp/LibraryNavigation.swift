@@ -134,8 +134,19 @@ struct ReferenceTable: View {
         )
         return Table(of: ReferenceRow.self, selection: $model.tableSelection, sortOrder: sortOrder) {
             TableColumn("Title", value: \.title) { row in
-                Text(row.title).lineLimit(1).help(row.title)
-                    .task(id: model.revision) { await model.refreshAttachmentAvailability(for: row.id) }
+                HStack(spacing: 6) {
+                    Text(row.title)
+                        .lineLimit(1)
+                        .help(row.title)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if model.openableReferences.contains(row.id) {
+                        Image(systemName: "paperclip")
+                            .foregroundStyle(.secondary)
+                            .help("Attachment available")
+                            .accessibilityLabel("Attachment available")
+                    }
+                }
+                .task(id: model.revision) { await model.refreshAttachmentAvailability(for: row.id) }
             }
             .width(min: 135, ideal: 290)
             TableColumn("Author", value: \.author) { row in

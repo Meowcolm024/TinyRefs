@@ -67,12 +67,16 @@ extension TinyRefsCommand {
 
         func run() async throws {
             let result = try await databaseOptions.openLibrary().purgeReference(id: reference.uuid)
-            for attachment in result.missingAttachments {
-                let message = "Warning: Managed attachment '\(attachment.originalFilename)' (\(displayID(attachment.id))) was missing.\n"
-                try FileHandle.standardError.write(contentsOf: Data(message.utf8))
-            }
+            try warnAboutMissingAttachments(result.missingAttachments)
             if let url = result.recoveryURL { print(url.path) }
         }
+    }
+}
+
+func warnAboutMissingAttachments(_ attachments: [AttachmentRecord]) throws {
+    for attachment in attachments {
+        let message = "Warning: Managed attachment '\(attachment.originalFilename)' (\(displayID(attachment.id))) was missing.\n"
+        try FileHandle.standardError.write(contentsOf: Data(message.utf8))
     }
 }
 

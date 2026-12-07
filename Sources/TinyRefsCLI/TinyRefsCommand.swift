@@ -10,7 +10,7 @@ struct TinyRefsCommand: AsyncParsableCommand {
         subcommands: [
             ImportCommand.self, ExportCommand.self, Query.self, Show.self, Key.self, Create.self, Edit.self,
             CollectionCommand.self, Attach.self, Detach.self, Reassign.self, Open.self,
-            Trash.self, Restore.self, Purge.self,
+            Trash.self, Restore.self, Purge.self, Backup.self,
         ]
     )
 
@@ -30,10 +30,11 @@ struct DatabaseOptions: ParsableArguments {
         }
     }
 
-    func openLibrary() throws -> SQLiteLibrary {
+    func openLibrary(requireExisting: Bool = false) throws -> SQLiteLibrary {
         let directory = database.map {
             URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath, isDirectory: true)
         } ?? SQLiteLibrary.defaultDirectoryURL
+        if requireExisting { return try SQLiteLibrary(existingAt: directory) }
         return try SQLiteLibrary(directory: directory)
     }
 }
