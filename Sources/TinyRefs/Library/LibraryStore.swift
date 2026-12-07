@@ -3,7 +3,7 @@ import Foundation
 public protocol ReferenceReader: Sendable {
     /// Looks up a reference by its stable ID, including references in Trash.
     func reference(id: UUID) async throws -> BibliographicReference?
-    /// Searches citation keys and field values within the selected scope.
+    /// Matches every whitespace-separated search term in the citation key or field values within the scope.
     func references(in scope: ReferenceScope, matching text: String?) async throws
         -> [BibliographicReference]
     func attachments(for referenceID: UUID) async throws -> [AttachmentRecord]

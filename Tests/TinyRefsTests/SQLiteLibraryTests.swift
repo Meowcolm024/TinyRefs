@@ -316,6 +316,9 @@ import Testing
 
         #expect(try await reader.references(in: .library, matching: "systemt") == [filed])
         #expect(try await reader.references(in: .collection(collection.id), matching: "GÖDEL") == [filed])
+        #expect(try await reader.references(in: .collection(collection.id), matching: "  gödel\tRECURSION systemt ") == [filed])
+        #expect(try await reader.references(in: .library, matching: "gödel systemf").isEmpty)
+        #expect(try await reader.references(in: .library, matching: " \t ") == [loose, filed])
         #expect(try await reader.references(in: .library, matching: "%_") == [filed])
         #expect(try await reader.references(in: .library, matching: "' OR 1=1 --").isEmpty)
         #expect(try await reader.references(in: .unfiled, matching: nil) == [loose])

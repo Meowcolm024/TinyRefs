@@ -104,8 +104,35 @@ struct ReferenceTable: View {
     @State private var quickLookURL: URL?
 
     var body: some View {
-        let rows = model.tableRows.sorted(using: model.tableSort)
-        Table(of: ReferenceRow.self, selection: $model.tableSelection, sortOrder: $model.tableSort) {
+        VStack(spacing: 0) {
+            if !model.tableQuery.search.isEmpty {
+                searchSummary
+                Divider()
+            }
+            table
+        }
+    }
+
+    private var searchSummary: some View {
+        let scope = model.title(for: model.tableScope)
+        let count = model.tableRows.count
+        let summary = count == 1 ? "1 result in \(scope)" : "\(count) results in \(scope)"
+        return Text(model.hasCurrentTableResults ? summary : "Search in \(scope)")
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+    }
+
+    private var table: some View {
+        let rows = model.sortedTableRows
+        let isSearching = !model.tableQuery.search.isEmpty
+        let sortOrder = Binding(
+            get: { isSearching && !model.hasExplicitTableSort ? [] : model.tableSort },
+            set: { if !$0.isEmpty { model.tableSort = $0 } }
+        )
+        return Table(of: ReferenceRow.self, selection: $model.tableSelection, sortOrder: sortOrder) {
             TableColumn("Title", value: \.title) { row in
                 Text(row.title).lineLimit(1).help(row.title)
                     .task(id: model.revision) { await model.refreshAttachmentAvailability(for: row.id) }
@@ -182,11 +209,22 @@ struct ReferenceTable: View {
                             model.dropBibliographies($0, in: model.tableScope)
                         })
                         .contextMenu { emptyAreaMenu }
-                    ContentUnavailableView(
-                        model.tableSearch.isEmpty ? "No References" : "No Matching References",
-                        systemImage: model.tableSearch.isEmpty ? "books.vertical" : "magnifyingglass"
-                    )
-                    .allowsHitTesting(false)
+                    if !isSearching {
+                        ContentUnavailableView("No References", systemImage: "books.vertical")
+                            .allowsHitTesting(false)
+                    } else if model.hasCurrentTableResults {
+                        ContentUnavailableView {
+                            Label("No Matching References", systemImage: "magnifyingglass")
+                        } actions: {
+                            if model.tableScope != .library {
+                                Button("Search Entire Library") { model.selectScope(.library) }
+                            }
+                            Button("Clear Search") {
+                                model.tableSearch = ""
+                                model.referenceSearchRequest += 1
+                            }
+                        }
+                    }
                 }
             }
         }

@@ -303,6 +303,7 @@ func creatingFromBibTeXRequiresExactlyOneEntry(source: String) async throws {
         let oldQuery = model.tableQuery
         model.selectScope(.trash)
         await model.loadTable(model.tableQuery)
+        #expect(model.hasCurrentTableResults)
         model.tableSelection = [trashed.id]
 
         model.selectScope(.trash)
@@ -315,9 +316,43 @@ func creatingFromBibTeXRequiresExactlyOneEntry(source: String) async throws {
         let loading = Task { await model.loadTable(query) }
         loading.cancel()
         await loading.value
+        #expect(!model.hasCurrentTableResults)
         #expect(model.tableRows.map(\.id) == [trashed.id])
         #expect(model.tableSelection == [trashed.id])
         #expect(model.notice == nil)
+    }
+}
+
+@Test func broadeningSearchKeepsTheQueryAndRanksExactMatchesFirst() async throws {
+    try await withTemporaryLibrary { @MainActor library, _ in
+        let identifier = "10.1234/example"
+        let earlier = try await library.createReference(.init(
+            citationKey: "Earlier", entryType: "article",
+            fields: ["title": "{Alpha}", "note": "{\(identifier)plus ExactKeyPlus}"]
+        ))
+        let exact = try await library.createReference(.init(
+            citationKey: "ExactKey", entryType: "article", fields: ["title": "{Zeta}", "doi": "{\(identifier)}"]
+        ))
+        let collection = try await library.createCollection(named: "Empty", parentID: nil)
+        let model = LibraryWindowModel(store: library)
+        model.selectScope(.collection(collection.id))
+        model.tableSearch = "  10.1234/EXAMPLE  "
+        await model.loadTable(model.tableQuery)
+        #expect(model.hasCurrentTableResults && model.tableRows.isEmpty)
+
+        model.selectScope(.library)
+        #expect(model.tableSearch == "  10.1234/EXAMPLE  ")
+        #expect(!model.hasCurrentTableResults)
+        await model.loadTable(model.tableQuery)
+        #expect(model.hasCurrentTableResults)
+        #expect(model.sortedTableRows.map(\.id) == [exact.id, earlier.id])
+
+        model.tableSearch = "exactkey"
+        await model.loadTable(model.tableQuery)
+        #expect(model.sortedTableRows.map(\.id) == [exact.id, earlier.id])
+
+        model.tableSort = [KeyPathComparator(\ReferenceRow.title, comparator: .localizedStandard)]
+        #expect(model.sortedTableRows.map(\.id) == [earlier.id, exact.id])
     }
 }
 

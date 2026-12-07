@@ -52,8 +52,8 @@ extension SQLiteLibrary {
                 request = request.filter(trashedAt == nil && collectionMembers.sqlSubquery.contains(id))
             }
 
-            if let text, !text.isEmpty {
-                let term = text.lowercased()
+            for word in (text ?? "").lowercased().split(whereSeparator: \.isWhitespace) {
+                let term = String(word)
                 let fieldMatches = ReferenceFieldRow
                     .filter(Self.containsText(ReferenceFieldRow.CodingKeys.value, term))
                     .select(ReferenceFieldRow.CodingKeys.referenceID)

@@ -38,6 +38,7 @@ final class LibraryWindowModel {
     var revision = 0
     var collections: [LibraryCollection] = []
     var tableRows: [ReferenceRow] = []
+    private var loadedTableQuery: Query?
     var details: Details?
     var openableReferences: Set<UUID> = []
     var notice: WindowNotice?
@@ -53,7 +54,10 @@ final class LibraryWindowModel {
     var tableScope: ReferenceScope = .library
     var tableSearch = ""
     var tableSelection: Set<UUID> = []
-    var tableSort = [KeyPathComparator(\ReferenceRow.title, comparator: .localizedStandard)]
+    private(set) var hasExplicitTableSort = false
+    var tableSort = [KeyPathComparator(\ReferenceRow.title, comparator: .localizedStandard)] {
+        didSet { hasExplicitTableSort = true }
+    }
     var expandedCollections: Set<UUID> = []
 
     init(store: (any LibraryStore)? = nil) { self.store = store }
@@ -70,13 +74,25 @@ final class LibraryWindowModel {
         return collections.first(where: { $0.id == id })
     }
 
-    var tableQuery: Query { Query(scope: tableScope, search: tableSearch, revision: revision) }
+    var tableQuery: Query {
+        Query(scope: tableScope, search: tableSearch.trimmingCharacters(in: .whitespacesAndNewlines), revision: revision)
+    }
+    var hasCurrentTableResults: Bool { loadedTableQuery == tableQuery }
+    var sortedTableRows: [ReferenceRow] {
+        let rows = tableRows.sorted(using: tableSort)
+        guard !hasExplicitTableSort, let query = loadedTableQuery, !query.search.isEmpty else { return rows }
+
+        let search = query.search.lowercased()
+        let exactMatches = rows.filter { $0.key.lowercased() == search || $0.structured.doi?.lowercased() == search }
+        let exactIDs = Set(exactMatches.map(\.id))
+        return exactMatches + rows.filter { !exactIDs.contains($0.id) }
+    }
     var detailsRequest: DetailsRequest { DetailsRequest(id: inspectedReferenceID, revision: revision) }
     var selectedReference: BibliographicReference? { selectedRow?.reference }
     var selectedReferences: [BibliographicReference] {
         guard !tableSelection.isEmpty else { return [] }
         if let selectedReference { return [selectedReference] }
-        return tableRows.filter { tableSelection.contains($0.id) }.sorted(using: tableSort).map(\.reference)
+        return sortedTableRows.filter { tableSelection.contains($0.id) }.map(\.reference)
     }
     var selectedRow: ReferenceRow? {
         guard let id = inspectedReferenceID else { return nil }
@@ -116,6 +132,7 @@ final class LibraryWindowModel {
             tableScope = .library
             tableSearch = ""
             tableRows = []
+            loadedTableQuery = nil
             tableSelection = []
             details = nil
             openableReferences = []
@@ -155,6 +172,7 @@ final class LibraryWindowModel {
             try Task.checkCancellation()
             guard query == tableQuery else { return }
             tableRows = rows
+            loadedTableQuery = query
             tableSelection.formIntersection(rows.map(\.id))
         } catch { report(error) }
     }
@@ -188,6 +206,7 @@ final class LibraryWindowModel {
         tableScope = scope
         tableSelection = []
         tableRows = []
+        loadedTableQuery = nil
     }
 
     func setExpanded(_ expanded: Bool, collectionID: UUID) {

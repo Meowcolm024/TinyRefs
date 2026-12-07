@@ -31,6 +31,10 @@ open .build/TinyRefs.app
 
 `make bundle` builds and locally signs the release app.
 
+Run `make install` to build and copy the release app to
+`~/Applications/TinyRefs.app` and the CLI to `~/.local/bin/tinyrefs`.
+Running it again replaces both installed copies.
+
 ## Command-line tool
 
 `make cli` builds the release CLI at `.build/release/tinyrefs`. Use it to
@@ -59,6 +63,15 @@ name of an existing collection.
 Use `import --json` to load a JSON file produced by `export --json` or
 `import --preview`. Combine `--json` and `--preview` to preview JSON input.
 
+### Fetch BibTeX by DOI
+
+From the repository, replace `YOUR_DOI` with the DOI and pipe the output of
+[`scripts/fetch-doi`](scripts/fetch-doi) directly into the CLI.
+
+```sh
+scripts/fetch-doi YOUR_DOI | "$tinyrefs" import -
+```
+
 ### Import conflicts
 
 A CLI import with duplicate citation keys reports all conflicting keys to
@@ -72,6 +85,17 @@ The SwiftUI app and CLI share a local library at
 and collections, while managed copies of attached files live in `attachments/`.
 A Rust library reads and writes BibLaTeX (`.bib`) files and preserves custom
 fields during import and export.
+
+### Sync with a cloud folder
+
+Use **File → New Library…** and choose a cloud-synced folder as the location.
+For an existing library, use **File → Back Up Library…** to create a copy there,
+then switch to that copy with **File → Open Library…**.
+
+Keep the entire library folder available locally on each Mac, including its
+database and `attachments/` directory. Use the library on one Mac at a time.
+Finish any CLI commands using the library, quit TinyRefs, and wait for the
+folder to finish syncing before opening the library on another Mac.
 
 ## Development
 

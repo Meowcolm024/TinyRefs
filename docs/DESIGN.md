@@ -110,7 +110,9 @@ Use a native macOS window with a unified toolbar, resizable split panes, and SF 
 | Center workspace | Browse and sort references in the current navigator selection. Select a row to show its details in the inspector. |
 | Right inspector | View metadata, collection memberships, and attachments. Edit metadata and manage attachments for active references. |
 
-Click the toolbar's magnifying glass or press **Command-F** to expand and focus **Search References**. It filters the center reference list in the current scope. Press **Escape** in the field to clear the filter and collapse search.
+Click the toolbar's magnifying glass or press **Command-F** to expand and focus **Search References**. Above the reference list, TinyRefs shows the number of results and the current scope. If there are no matches, use **Search Entire Library** to keep the same query and broaden its scope, or **Clear Search** to remove the query. Press **Escape** in the field to clear the filter and collapse search.
+
+Each search word can match the citation key or a different bibliographic field. Exact citation key and DOI matches appear first in the default search order. Clicking a column header sorts by that column.
 
 **Command-O** opens an existing library in the current window. **Command-Shift-O** opens it in a new window. Choose either the library folder or its `library.sqlite` file. TinyRefs creates the default library on first launch. Use **File → New Library** to choose a parent folder and name for a custom library. If that name is already in use at the chosen location, creation stops.
 
@@ -151,7 +153,7 @@ In the inspector, use **Move Up** or **Move Down** in an attachment’s menu to 
 
 Press **Space** with one reference selected to Quick Look the first available attachment in the saved order. Double-click a reference row or choose **Open Attachment in Default App** to open that same file in its default macOS application. When there are no available files, double-click shows the inspector.
 
-Opening an attachment from the inspector sends PDFs to Preview and other files to their default macOS applications. The app reports missing files when opening them.
+Opening an attachment from the inspector sends PDFs to Preview and other files to their default macOS applications. **Show in Finder** selects the managed copy. TinyRefs reports missing files for either action.
 
 ## Import and Export
 

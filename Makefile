@@ -2,17 +2,18 @@ RUST_MANIFEST := rust/biblatex-bridge/Cargo.toml
 RUST_TARGET := rust/biblatex-bridge/target
 APP_EXECUTABLE := TinyRefsApp
 APP_BUNDLE := .build/TinyRefs.app
+CLI_EXECUTABLE := tinyrefs
 export MACOSX_DEPLOYMENT_TARGET ?= 26.0
 export SDKROOT ?= $(shell xcrun --sdk macosx --show-sdk-path)
 
-.PHONY: build bundle cli clean test rust rust-release
+.PHONY: build bundle cli install clean test rust rust-release
 
 build: rust
 	swift build
 
 cli: export TINYREFS_RUST_PROFILE := release
 cli: rust-release
-	swift build -c release --product tinyrefs
+	swift build -c release --product "$(CLI_EXECUTABLE)"
 
 bundle: export TINYREFS_RUST_PROFILE := release
 bundle: rust-release
@@ -33,6 +34,24 @@ bundle: rust-release
 	fi; \
 	mv "$$bundle" "$(APP_BUNDLE)"; \
 	printf 'Built %s\n' "$(APP_BUNDLE)"
+
+install: export TINYREFS_RUST_PROFILE := release
+install: bundle cli
+	@set -eu; \
+	applications="$${HOME:?}/Applications"; \
+	user_bin="$$HOME/.local/bin"; \
+	bundle="$$applications/TinyRefs.app"; \
+	bin_path=$$(swift build -c release --show-bin-path); \
+	mkdir -p "$$applications" "$$user_bin"; \
+	stage=$$(mktemp -d "$$applications/.TinyRefs.XXXXXX"); \
+	trap 'rm -R "$$stage"' EXIT; \
+	ditto "$(APP_BUNDLE)" "$$stage/TinyRefs.app"; \
+	install -m 755 "$$bin_path/$(CLI_EXECUTABLE)" "$$user_bin/"; \
+	if [ -e "$$bundle" ] || [ -L "$$bundle" ]; then \
+		rm -R "$$bundle"; \
+	fi; \
+	mv "$$stage/TinyRefs.app" "$$bundle"; \
+	printf 'Installed %s\n' "$$bundle" "$$user_bin/$(CLI_EXECUTABLE)"
 
 clean:
 	swift package clean

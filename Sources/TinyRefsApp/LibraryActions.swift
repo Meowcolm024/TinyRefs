@@ -401,6 +401,16 @@ extension LibraryWindowModel {
         }
     }
 
+    func showAttachmentInFinder(_ attachment: AttachmentRecord) {
+        guard let store else { return }
+        Task {
+            do {
+                let url = try await store.attachmentFile(for: attachment.referenceID, attachmentID: attachment.id)
+                NSWorkspace.shared.activateFileViewerSelecting([url])
+            } catch { report(error) }
+        }
+    }
+
     func openPreferredAttachment(for reference: BibliographicReference, showInspectorIfUnavailable: Bool = false) {
         guard let store else { return }
         Task {

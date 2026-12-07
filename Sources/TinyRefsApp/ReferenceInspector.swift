@@ -288,6 +288,7 @@ struct ReferenceInspector: View {
                     Spacer()
                     Menu {
                         Button(openTitle) { model.openAttachment(attachment) }
+                        Button("Show in Finder") { model.showAttachmentInFinder(attachment) }
                         if details.reference.trashedAt == nil {
                             Button("Move Up") { model.moveAttachment(attachment, direction: .up) }
                                 .disabled(model.working || index == 0)
