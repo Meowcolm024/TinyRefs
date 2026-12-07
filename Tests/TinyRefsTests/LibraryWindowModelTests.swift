@@ -580,7 +580,7 @@ func creatingFromBibTeXRequiresExactlyOneEntry(source: String) async throws {
         await model.refreshAttachmentAvailability(for: reference.id)
         #expect(model.openableReferences == [reference.id])
 
-        try #require(model.dropFiles([pdf], on: reference))
+        try #require(model.dropOnReferenceRow([pdf], reference: reference))
         try await waitForRevision(2, in: model)
         await model.refreshAttachmentAvailability(for: reference.id)
         #expect(model.openableReferences == [reference.id])
@@ -614,7 +614,7 @@ func creatingFromBibTeXRequiresExactlyOneEntry(source: String) async throws {
         let model = LibraryWindowModel(store: library)
         model.selectScope(.collection(collection.id))
 
-        try #require(model.dropFiles([source], on: reference))
+        try #require(model.dropOnReferenceRow([source], reference: reference))
         try await waitForRevision(1, in: model)
         #expect(try await library.references(in: model.tableScope) == [reference])
         let attachments = try await library.attachments(for: reference.id)
@@ -625,6 +625,31 @@ func creatingFromBibTeXRequiresExactlyOneEntry(source: String) async throws {
         await model.loadTable(model.tableQuery)
         #expect(model.tableRows.map(\.key) == ["Existing", "Imported"])
         #expect(try await library.attachments(for: reference.id) == attachments)
+    }
+}
+
+@Test(arguments: [false, true])
+func openingAnUnavailableAttachmentUsesTheRequestedFallback(showInspectorIfUnavailable: Bool) async throws {
+    try await withTemporaryLibrary { @MainActor library, directory in
+        let reference = try await library.createReference(.init(citationKey: "Example", entryType: "book"))
+        let source = directory.appendingPathComponent("Missing.txt")
+        try Data("Unavailable".utf8).write(to: source)
+        let attachment = try await library.attachFile(at: source, to: reference.id)
+        let managed = try await library.attachmentFile(for: reference.id, attachmentID: attachment.id)
+        try FileManager.default.removeItem(at: managed)
+
+        let model = LibraryWindowModel(store: library)
+        model.showsInspector = false
+        model.openPreferredAttachment(for: reference, showInspectorIfUnavailable: showInspectorIfUnavailable)
+
+        if showInspectorIfUnavailable {
+            try await waitForWindowState { model.showsInspector }
+            #expect(model.notice == nil)
+        } else {
+            try await waitForWindowState { model.notice != nil }
+            #expect(model.showsInspector)
+            #expect(model.notice?.message == LibraryError.noAvailableAttachments(reference.id).localizedDescription)
+        }
     }
 }
 
@@ -845,6 +870,40 @@ func newReferenceAppearsSelectedInUnfiledItems(fromBibTeX: Bool) async throws {
 
         model.selectScope(.trash)
         #expect(model.tableSelection.isEmpty)
+    }
+}
+
+@Test func exportingASelectionAsAnArchivePreservesAvailableAttachmentsAndReportsMissingOnes() async throws {
+    try await withTemporaryLibrary { @MainActor _, directory in
+        let library = try SQLiteLibrary(directory: directory.appendingPathComponent("Source"))
+        let selected = try await library.createReference(.init(citationKey: "Selected", entryType: "book"))
+        try await library.createReference(.init(citationKey: "Unselected", entryType: "article"))
+        let availableSource = directory.appendingPathComponent("Available.txt")
+        let missingSource = directory.appendingPathComponent("Missing.txt")
+        let contents = Data("Preserve these bytes".utf8)
+        try contents.write(to: availableSource)
+        try Data("Missing".utf8).write(to: missingSource)
+        try await library.attachFile(at: availableSource, to: selected.id)
+        let missing = try await library.attachFile(at: missingSource, to: selected.id)
+        try await FileManager.default.removeItem(at: library.attachmentFile(for: selected.id, attachmentID: missing.id))
+
+        let model = LibraryWindowModel(store: library)
+        let destination = directory.appendingPathComponent("Selection.aar")
+        await model.exportBibliography(.selection([selected]), format: .archive, to: destination)
+        #expect(!model.working)
+        #expect(model.notice?.title == "Archive Export Complete")
+        #expect(model.notice?.message.contains("Missing.txt") == true)
+
+        let archive = try DirectoryBibliographyImport(contentsOf: destination)
+        #expect(archive.references == [selected.metadata])
+        #expect(archive.missingAttachmentNames() == ["Missing.txt"])
+        let target = try SQLiteLibrary(directory: directory.appendingPathComponent("Target"))
+        let imported = try await target.importDirectoryBibliography(archive)
+        let reference = try #require(imported.first)
+        let attachments = try await target.attachments(for: reference.id)
+        let available = try #require(attachments.first { $0.originalFilename == "Available.txt" })
+        let managed = try await target.attachmentFile(for: reference.id, attachmentID: available.id)
+        #expect(try Data(contentsOf: managed) == contents)
     }
 }
 
@@ -1121,13 +1180,91 @@ private func draggingAnArchiveImportsItsReferences(dropTarget: ArchiveDropTarget
     }
 }
 
+@Test func importingAnArchiveReportsAnAttachmentThatWasAlreadyMissing() async throws {
+    try await withTemporaryLibrary { @MainActor target, directory in
+        let source = try SQLiteLibrary(directory: directory.appendingPathComponent("Source"))
+        let entry = try await source.createReference(.init(citationKey: "Incoming", entryType: "book"))
+        let file = directory.appendingPathComponent("Missing.txt")
+        try Data("Missing".utf8).write(to: file)
+        let missing = try await source.attachFile(at: file, to: entry.id)
+        try await FileManager.default.removeItem(at: source.attachmentFile(for: entry.id, attachmentID: missing.id))
+        let archive = directory.appendingPathComponent("Incoming.aar")
+        #expect(try await source.exportBibliographyArchive(.references([entry.id]), to: archive) == [missing])
+
+        let collection = try await target.createCollection(named: "Reading")
+        let model = LibraryWindowModel(store: target)
+        model.selectScope(.collection(collection.id))
+        try #require(model.dropBibliographies([archive], in: model.tableScope))
+        try await waitForRevision(1, in: model)
+
+        let imported = try await target.references(in: .collection(collection.id))
+        #expect(imported.map(\.metadata) == [entry.metadata])
+        let reference = try #require(imported.first)
+        let attachments = try await target.attachments(for: reference.id)
+        #expect(attachments.map(\.originalFilename) == ["Missing.txt"])
+        await #expect(throws: LibraryError.noAvailableAttachments(reference.id)) {
+            try await target.attachmentFile(for: reference.id)
+        }
+        #expect(model.notice?.title == "Archive Import Complete")
+        #expect(model.notice?.message.contains("Missing.txt") == true)
+    }
+}
+
+private enum InvalidBibliographyManifest: CaseIterable {
+    case duplicateBibliographyPath, unknownMembership, collectionCycle
+}
+
+@Test(arguments: InvalidBibliographyManifest.allCases)
+private func malformedManifestsLeaveTheLibraryUntouched(problem: InvalidBibliographyManifest) async throws {
+    try await withTemporaryLibrary { @MainActor library, directory in
+        let root = directory.appendingPathComponent("Extracted")
+        let folder = root.appendingPathComponent("Example")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("@book{Example,}".utf8).write(to: folder.appendingPathComponent("Example.bib"))
+        try Data("Attachment".utf8).write(to: folder.appendingPathComponent("Paper.txt"))
+        let entry = """
+        {"bib":"Example/Example.bib","collection_ids":["reading"],
+         "attachments":[{"file":"Paper.txt","original_filename":"Paper.txt"}]}
+        """
+        let collection = #"{"id":"reading","name":"Reading","parent_id":null}"#
+        let (references, collections, error) = switch problem {
+        case .duplicateBibliographyPath:
+            ("\(entry),\(entry)", collection, "Invalid or repeated bibliography path")
+        case .unknownMembership:
+            (entry, "", "Invalid collection membership")
+        case .collectionCycle:
+            (entry, #"{"id":"reading","name":"Reading","parent_id":"reading"}"#, "missing parent or a cycle")
+        }
+        let manifest = """
+        {"format":"tinyrefs-export","schema_version":1,"references":[\(references)],"collections":[\(collections)]}
+        """
+        try Data(manifest.utf8).write(to: root.appendingPathComponent("manifest.json"))
+
+        let model = LibraryWindowModel(store: library)
+        try #require(model.dropBibliographies([root], in: .library))
+        try await waitForRevision(1, in: model)
+        #expect(model.notice?.message.contains(error) == true)
+        #expect(model.bibliographyImport == nil)
+        #expect(try await library.references(in: .library).isEmpty)
+        #expect(try await library.collections().isEmpty)
+        let attachments = directory.appendingPathComponent("attachments")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: attachments.path).isEmpty)
+    }
+}
+
 @MainActor
 private func waitForRevision(_ revision: Int, in model: LibraryWindowModel) async throws {
+    try await waitForWindowState { model.revision >= revision }
+    try #require(model.revision == revision)
+    #expect(!model.working)
+}
+
+@MainActor
+private func waitForWindowState(_ condition: () -> Bool) async throws {
     let clock = ContinuousClock()
     let deadline = clock.now + .seconds(5)
-    while model.revision < revision && clock.now < deadline {
+    while !condition() && clock.now < deadline {
         try await clock.sleep(for: .milliseconds(10))
     }
-    try #require(model.revision == revision, "Expected the window operation to finish and advance its revision")
-    #expect(!model.working)
+    try #require(condition(), "Expected the window state to change before the deadline")
 }

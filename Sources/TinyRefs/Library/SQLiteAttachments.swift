@@ -110,8 +110,10 @@ extension SQLiteLibrary {
     }
 
     static func nextAttachmentPosition(for referenceID: UUID, in db: Database) throws -> Int {
-        try Int.fetchOne(db, sql: "SELECT COALESCE(MAX(position), -1) + 1 FROM attachments WHERE reference_id = ?",
-                         arguments: [referenceID.databaseKey]) ?? 0
+        let nextPosition = max(AttachmentRow.CodingKeys.position) + 1
+        return try AttachmentRow.filter(AttachmentRow.CodingKeys.referenceID == referenceID.databaseKey)
+            .select(nextPosition, as: Int.self)
+            .fetchOne(db) ?? 0
     }
 
     private static func requireAttachment(_ id: UUID, in db: Database) throws -> AttachmentRow {

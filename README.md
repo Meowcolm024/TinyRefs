@@ -5,6 +5,15 @@
 TinyRefs is a lightweight macOS app for organizing references, bibliographies,
 and PDF attachments. It includes a command-line tool and is a work in progress.
 
+## Installation
+
+```sh
+make install
+```
+
+This builds and installs the release app at `~/Applications/TinyRefs.app` and
+the CLI at `~/.local/bin/tinyrefs`. Running it again replaces both installed copies.
+
 ## macOS app
 
 - Create, edit, and search references in a native macOS interface.
@@ -15,6 +24,14 @@ and PDF attachments. It includes a command-line tool and is a work in progress.
 - Create a standalone copy of the current library with **File → Back Up Library…**.
   Open the backup folder with **File → Open Library…**.
 
+### Share references and attachments
+
+Choose **Apple Archive** in **Export…** to save the selected scope as an `.aar`
+file. When extracted, it contains one folder per reference with a `.bib` file,
+the attachments, and a root `manifest.json` that describes how to import them.
+Use **File → Import…** and select the archive or its extracted folder. You can
+also drag an archive onto the reference list or a collection.
+
 ### Import conflicts
 
 When a bibliography import contains duplicate citation keys, the app opens a
@@ -24,31 +41,17 @@ attachments by default. Uncheck **Merge Attachments** to replace the existing
 attachments with the incoming set. Renaming updates the entry’s key while
 BibLaTeX fields such as `crossref` retain their source values.
 
-### Build and launch
-
-```sh
-make bundle
-open .build/TinyRefs.app
-```
-
-`make bundle` builds and locally signs the release app.
-
-Run `make install` to build and copy the release app to
-`~/Applications/TinyRefs.app` and the CLI to `~/.local/bin/tinyrefs`.
-Running it again replaces both installed copies.
-
 ## Command-line tool
 
-`make cli` builds the release CLI at `.build/release/tinyrefs`. Use it to
-import a bibliography, search the library, or export references.
+Use `tinyrefs` to import a bibliography, search the library, or export
+references. If running from a local build, use `.build/release/tinyrefs` in place
+of `tinyrefs`.
 
 ```sh
-make cli
-tinyrefs=.build/release/tinyrefs
-"$tinyrefs" import references.bib
-"$tinyrefs" query Haskell
-"$tinyrefs" export library.bib
-"$tinyrefs" --help
+tinyrefs import references.bib
+tinyrefs query Haskell
+tinyrefs export library.bib
+tinyrefs --help
 ```
 
 Use `-` to import from stdin or export to stdout. Query results can be passed
@@ -56,23 +59,14 @@ as UUIDs to another command or read as JSON. Replace `Reading List` with the
 name of an existing collection.
 
 ```sh
-"$tinyrefs" import --preview - < references.bib
-"$tinyrefs" query --ids Haskell | "$tinyrefs" export --ids-from - -
-"$tinyrefs" query --ids Haskell | "$tinyrefs" collection add --ids-from - "Reading List"
-"$tinyrefs" query --json Haskell
+tinyrefs import --preview - < references.bib
+tinyrefs query --ids Haskell | tinyrefs export --ids-from - -
+tinyrefs query --ids Haskell | tinyrefs collection add --ids-from - "Reading List"
+tinyrefs query --json Haskell
 ```
 
 Use `import --json` to load a JSON file produced by `export --json` or
 `import --preview`. Combine `--json` and `--preview` to preview JSON input.
-
-### Fetch BibTeX by DOI
-
-From the repository, replace `YOUR_DOI` with the DOI and pipe the output of
-[`scripts/fetch-doi`](scripts/fetch-doi) directly into the CLI.
-
-```sh
-scripts/fetch-doi YOUR_DOI | "$tinyrefs" import -
-```
 
 ### Import conflicts
 
@@ -80,17 +74,14 @@ A CLI import with duplicate citation keys reports all conflicting keys to
 stderr and exits with an error before saving any entries. When a key belongs
 to a stored reference, the diagnostic includes its UUID.
 
-### Share references and attachments
+### Export and import an archive
 
-Choose **Apple Archive** in **Export…** to save the selected scope as an `.aar`
-file. When extracted, it contains one folder per reference with a `.bib` file,
-the attachments, and a root `manifest.json` that describes how to import them.
-Use **File → Import…** and select the archive or its extracted folder. You can
-also drag an archive onto the reference list or a collection.
+Use `export --archive` to include attachments and collections in an Apple Archive
+file. The `import` command accepts the archive or its extracted folder.
 
 ```sh
-"$tinyrefs" export --archive --collection "Reading List" "Reading List.aar"
-"$tinyrefs" import --database "Other Library" "Reading List.aar"
+tinyrefs export --archive --collection "Reading List" "Reading List.aar"
+tinyrefs import --database "Other Library" "Reading List.aar"
 ```
 
 ### Back up a library
@@ -100,12 +91,12 @@ library. Choose an unused folder name under an existing directory outside the
 source library. Use `--database` to select a source other than the default library.
 
 ```sh
-"$tinyrefs" backup "$HOME/Documents/TinyRefs Backup"
-"$tinyrefs" backup --database "Research Library" "Research Backup"
+tinyrefs backup "$HOME/Documents/TinyRefs Backup"
+tinyrefs backup --database "Research Library" "Research Backup"
 ```
 
 The command prints the backup path and warns on stderr about any missing
-attachment files. Open the copy with **File → Open Library…**.
+attachment files.
 
 ## Library storage
 
@@ -114,6 +105,17 @@ The SwiftUI app and CLI share a local library at
 and collections, while managed copies of attached files live in `attachments/`.
 A Rust library reads and writes BibLaTeX (`.bib`) files and preserves custom
 fields during import and export.
+
+## Tips
+
+### Fetch BibTeX by DOI
+
+From the repository, replace `YOUR_DOI` with the DOI and pipe the output of
+[`scripts/fetch-doi`](scripts/fetch-doi) directly into the CLI.
+
+```sh
+scripts/fetch-doi YOUR_DOI | tinyrefs import -
+```
 
 ### Sync with a cloud folder
 
@@ -131,6 +133,9 @@ folder to finish syncing before opening the library on another Mac.
 TinyRefs runs on macOS 26 or later. Building requires Swift 6.4 or later,
 a macOS 26 or later SDK, and a Rust toolchain that supports the 2024 edition.
 
+- `make bundle` builds and locally signs the release app. Launch it with
+  `open .build/TinyRefs.app`.
+- `make cli` builds the release CLI at `.build/release/tinyrefs`.
 - `make build` creates a debug build.
 - `make test` runs the Rust and Swift tests.
 - `make clean` removes build outputs, including the app bundle. SwiftPM also

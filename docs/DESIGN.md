@@ -58,7 +58,7 @@ Moving a reference to Trash sets `trashed_at` and keeps its metadata, membership
 
 ### Bibliographic fields
 
-Store BibLaTeX entry types and field names as open-ended text with ASCII lowercase names. A reference can have zero or more fields. A missing field has no row, and an explicit empty value has a row with the BibLaTeX expression `{}`. Each `value` stores a self-contained BibLaTeX expression, such as `{{NASA} mission}`, so that protected groups and TeX markup survive export. The reference list and inspector display metadata extracted by the Rust bridge. SQLite search continues to match stored field values and citation keys.
+Store BibLaTeX entry types and field names as open-ended text with ASCII lowercase names. A reference can have zero or more fields. A missing field has no row, and an explicit empty value has a row with the BibLaTeX expression `{}`. Each `value` stores a self-contained BibLaTeX expression, such as `{Type checking in {System F$_{<:}$}}`, so that protected groups and TeX markup survive export. The reference list and inspector display metadata extracted by the Rust bridge. SQLite search continues to match stored field values and citation keys.
 
 Validate citation keys, entry types, field names, and expressions for BibLaTeX syntax before saving. Save changes to a reference and its fields in one database transaction.
 
