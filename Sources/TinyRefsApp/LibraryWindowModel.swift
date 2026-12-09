@@ -69,6 +69,7 @@ final class LibraryWindowModel {
     var canBackUpLibrary: Bool { store is SQLiteLibrary && canOpenLibrary }
     var canExportBibliography: Bool { store != nil && canOpenLibrary }
     var canImportFromClipboard: Bool { store != nil && canOpenLibrary }
+    var canImportBibliographyFromFile: Bool { store != nil && canOpenLibrary && tableScope.allowsImport }
     var selectedCollection: LibraryCollection? {
         guard let id = tableScope.collectionID else { return nil }
         return collections.first(where: { $0.id == id })
@@ -199,6 +200,11 @@ final class LibraryWindowModel {
             try Task.checkCancellation()
             if request == detailsRequest { details = result }
         } catch { report(error) }
+    }
+
+    func requestBibliographyFileImport() {
+        guard canImportBibliographyFromFile else { return }
+        filePicker = .importBibliography(tableScope)
     }
 
     func selectScope(_ scope: ReferenceScope) {

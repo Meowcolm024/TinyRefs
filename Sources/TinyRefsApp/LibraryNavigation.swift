@@ -264,8 +264,8 @@ struct ReferenceTable: View {
     @ViewBuilder
     private var emptyAreaMenu: some View {
         Button("New Reference…") { model.editor = .newReference() }
-        Button("Import…") { model.filePicker = .importBibliography(model.tableScope) }
-            .disabled(!model.tableScope.allowsImport)
+        Button("Import…") { model.requestBibliographyFileImport() }
+            .disabled(!model.canImportBibliographyFromFile)
     }
 
     private func loadQuickLook() async {

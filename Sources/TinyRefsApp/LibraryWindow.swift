@@ -83,14 +83,15 @@ private struct LibraryBrowser: View {
             model.revision += 1
         }
         .onChange(of: model.filePicker) { _, choice in
-            if let choice {
+            guard let choice else { return }
+            if case .importBibliography = choice {
+                let application = NSApplication.shared
+                let window = application.keyWindow ?? application.mainWindow
+                Task { await chooseBibliographies(for: choice, in: window) }
+            } else {
                 model.filePicker = nil
-                if case .importBibliography = choice {
-                    chooseBibliographies(for: choice)
-                } else {
-                    pendingPicker = choice
-                    pickingFiles = true
-                }
+                pendingPicker = choice
+                pickingFiles = true
             }
         }
         .fileImporter(
@@ -132,7 +133,8 @@ private struct LibraryBrowser: View {
         Task { model.showBibliographySavePanel(for: source, format: format) }
     }
 
-    private func chooseBibliographies(for picker: LibraryFilePicker) {
+    private func chooseBibliographies(for picker: LibraryFilePicker, in window: NSWindow?) async {
+        guard model.filePicker == picker else { return }
         let panel = NSOpenPanel()
         panel.title = "Import"
         panel.prompt = "Import"
@@ -140,7 +142,14 @@ private struct LibraryBrowser: View {
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = true
         panel.allowedContentTypes = picker.types
-        guard panel.runModal() == .OK else { return }
+        let response: NSApplication.ModalResponse
+        if let window {
+            response = await panel.beginSheetModal(for: window)
+        } else {
+            response = await panel.begin()
+        }
+        model.filePicker = nil
+        guard response == .OK else { return }
         model.handleFiles(panel.urls, for: picker)
     }
 
@@ -157,10 +166,10 @@ private struct LibraryBrowser: View {
                 .help("New Reference")
                 .disabled(model.working)
             Button("Import Bibliography", systemImage: "square.and.arrow.down") {
-                model.filePicker = .importBibliography(model.tableScope)
+                model.requestBibliographyFileImport()
             }
             .help("Import Bibliography")
-            .disabled(!model.tableScope.allowsImport || model.working)
+            .disabled(!model.canImportBibliographyFromFile)
             Button("Export…", systemImage: "square.and.arrow.up") {
                 model.showBibliographyExporter()
             }
@@ -404,10 +413,10 @@ struct LibraryCommands: Commands {
         }
         CommandGroup(after: .importExport) {
             Button("Import…", systemImage: "square.and.arrow.down") {
-                if let model { model.filePicker = .importBibliography(model.tableScope) }
+                model?.requestBibliographyFileImport()
             }
             .keyboardShortcut("i", modifiers: .command)
-            .disabled(model?.tableScope.allowsImport != true || model?.working == true)
+            .disabled(model?.canImportBibliographyFromFile != true)
             Button("Import from Clipboard…", systemImage: "clipboard") {
                 model?.importFromClipboard()
             }

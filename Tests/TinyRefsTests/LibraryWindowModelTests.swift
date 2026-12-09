@@ -204,6 +204,38 @@ import TinyRefs
     }
 }
 
+@Test func bibliographyFileImportCapturesTheCurrentScopeAndKeepsThePendingRequest() async throws {
+    try await withTemporaryLibrary { @MainActor library, _ in
+        let model = LibraryWindowModel()
+        model.requestBibliographyFileImport()
+        #expect(model.filePicker == nil)
+
+        model.store = library
+        model.selectScope(.trash)
+        model.requestBibliographyFileImport()
+        #expect(model.filePicker == nil)
+
+        let collection = try await library.createCollection(named: "Reading")
+        model.selectScope(.collection(collection.id))
+        model.working = true
+        model.requestBibliographyFileImport()
+        #expect(model.filePicker == nil)
+
+        model.working = false
+        #expect(model.canImportBibliographyFromFile)
+        model.requestBibliographyFileImport()
+        #expect(model.filePicker == .importBibliography(.collection(collection.id)))
+        #expect(!model.canImportBibliographyFromFile)
+
+        model.selectScope(.library)
+        model.requestBibliographyFileImport()
+        #expect(model.filePicker == .importBibliography(.collection(collection.id)))
+        model.filePicker = nil
+        model.requestBibliographyFileImport()
+        #expect(model.filePicker == .importBibliography(.library))
+    }
+}
+
 @Test func clipboardImportPrefillsNewReferenceWithoutSavingIt() async throws {
     try await withTemporaryLibrary { @MainActor library, _ in
         let model = LibraryWindowModel(store: library)
