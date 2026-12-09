@@ -396,11 +396,8 @@ extension LibraryWindowModel {
             return true
         }
 
-        let urls = items.compactMap { item -> URL? in
-            if case .bibliography(let url) = item { return url }
-            return nil
-        }
-        return urls.count == items.count && dropBibliographies(urls, in: scope)
+        guard let urls = CollectionDrop.fileURLs(in: items) else { return false }
+        return dropBibliographies(urls, in: scope)
     }
 
     func handleFiles(_ urls: [URL], for picker: LibraryFilePicker) {

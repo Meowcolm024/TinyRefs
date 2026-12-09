@@ -2,6 +2,7 @@ import AppKit
 import CoreTransferable
 import Foundation
 import Testing
+import UniformTypeIdentifiers
 import TinyRefs
 @testable import TinyRefsApp
 
@@ -488,17 +489,39 @@ func creatingFromBibTeXRequiresExactlyOneEntry(source: String) async throws {
 
 @Test(arguments: [false, true])
 func referenceDragCarriesTheInternalPayloadForCollectionDrops(isTrashed: Bool) async throws {
-    try await withTemporaryLibrary { @MainActor library, _ in
-        let created = try await library.createReference(.init(citationKey: "Example", entryType: "article"))
+    try await withTemporaryLibrary { @MainActor library, directory in
+        let created = try await library.createReference(.init(citationKey: "Example", entryType: "article", fields: ["title": "{Café}"]))
         if isTrashed { try await library.moveReferenceToTrash(id: created.id) }
         let collection = try await library.createCollection(named: "Reading")
         let model = LibraryWindowModel()
         await model.openLibrary(at: library.databaseURL)
         if isTrashed { model.selectScope(.trash) }
         let libraryDirectory = try #require(model.libraryDirectory)
-        let drag = ReferenceDrag(referenceIDs: [created.id], isTrashed: isTrashed, libraryDirectory: libraryDirectory)
-        let data = try await drag.exported(as: .json)
-        let drop = try await CollectionDrop(importing: data, contentType: .json)
+        let drag = ReferenceRowDrag(
+            internalDrag: ReferenceDrag(referenceIDs: [created.id], isTrashed: isTrashed, libraryDirectory: libraryDirectory),
+            metadata: created.metadata
+        )
+        let provider = try drag.itemProvider()
+        #expect(provider.registeredTypeIdentifiers == [UTType.fileURL.identifier, UTType.utf8PlainText.identifier])
+        let file: URL = try await withCheckedThrowingContinuation { continuation in
+            _ = provider.loadTransferable(type: URL.self) { continuation.resume(with: $0) }
+        }
+        #expect(file.isFileURL)
+        #expect(file.lastPathComponent == "Example.bib")
+        let contents = try String(contentsOf: file, encoding: .utf8)
+        #expect(contents == (try BibLaTeX.serialize(created.metadata)))
+        let text: String = try await withCheckedThrowingContinuation { continuation in
+            _ = provider.loadTransferable(type: String.self) { continuation.resume(with: $0) }
+        }
+        #expect(text == contents)
+        let finderCopy = directory.appendingPathComponent(file.lastPathComponent)
+        try FileManager.default.copyItem(at: file, to: finderCopy)
+        let copiedDrop = try await CollectionDrop(importing: finderCopy.dataRepresentation, contentType: .fileURL)
+        #expect(CollectionDrop.fileURLs(in: [copiedDrop]) == [finderCopy])
+        let drop: CollectionDrop = try await withCheckedThrowingContinuation { continuation in
+            _ = provider.loadTransferable(type: CollectionDrop.self) { continuation.resume(with: $0) }
+        }
+        #expect(CollectionDrop.fileURLs(in: [drop]) == nil)
         let revision = model.revision
         try #require(model.dropInSidebar([drop], in: .collection(collection.id)))
         try await waitForRevision(revision + 1, in: model)

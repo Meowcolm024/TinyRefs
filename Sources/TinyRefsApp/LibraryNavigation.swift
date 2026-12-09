@@ -32,13 +32,65 @@ struct ReferenceRow: Identifiable {
     }
 }
 
-struct ReferenceDrag: Codable, Sendable, Transferable {
+struct ReferenceDrag: Sendable {
     let referenceIDs: [UUID]
     var isTrashed = false
     var libraryDirectory: URL?
+}
 
-    static var transferRepresentation: some TransferRepresentation {
-        CodableRepresentation(contentType: .json).visibility(.ownProcess)
+// The UUID stays in memory, keyed by the temporary export URL. Finder copies get a new
+// URL, so dragging a copy back into TinyRefs follows the ordinary import path.
+@MainActor private final class ReferenceDragFiles {
+    static let shared = ReferenceDragFiles()
+    private var references: [URL: ReferenceDrag] = [:]
+    private var pasteboardChangeCount: Int?
+
+    func export(_ row: ReferenceRowDrag, contents: Data) throws -> URL {
+        let files = FileManager.default
+        let directory = try files.url(for: .itemReplacementDirectory, in: .userDomainMask,
+                                      appropriateFor: files.temporaryDirectory, create: true)
+        let url = directory.appendingPathComponent(row.filename)
+        try contents.write(to: url, options: .atomic)
+        let generation = NSPasteboard(name: .drag).changeCount
+        if pasteboardChangeCount != generation {
+            references.removeAll()
+            pasteboardChangeCount = generation
+        }
+        references[url.standardizedFileURL] = row.internalDrag
+        return url
+    }
+
+    func drop(for url: URL) -> CollectionDrop {
+        if let reference = references[url.standardizedFileURL] { return .reference(reference) }
+        return .bibliography(url)
+    }
+}
+
+struct ReferenceRowDrag: Sendable {
+    let internalDrag: ReferenceDrag
+    let metadata: ReferenceMetadata
+
+    var filename: String {
+        let key = metadata.citationKey.components(separatedBy: CharacterSet(charactersIn: "/:").union(.controlCharacters))
+            .joined(separator: "-")
+        let stem = key.isEmpty || key.hasPrefix(".") || key.utf8.count > 251 ? "Reference" : key
+        return "\(stem).bib"
+    }
+
+    @MainActor func itemProvider() throws -> NSItemProvider {
+        let contents = Data(try BibLaTeX.serialize(metadata).utf8)
+        let file = try ReferenceDragFiles.shared.export(self, contents: contents)
+        let provider = NSItemProvider()
+        provider.suggestedName = filename
+        provider.registerDataRepresentation(for: .fileURL, visibility: .all) { completion in
+            completion(file.dataRepresentation, nil)
+            return nil
+        }
+        provider.registerDataRepresentation(for: .utf8PlainText, visibility: .all) { completion in
+            completion(contents, nil)
+            return nil
+        }
+        return provider
     }
 }
 
@@ -58,10 +110,17 @@ enum CollectionDrop: Transferable {
     case reference(ReferenceDrag)
     case bibliography(URL)
 
+    static func fileURLs(in items: [Self]) -> [URL]? {
+        let urls = items.compactMap { item -> URL? in
+            guard case .bibliography(let url) = item else { return nil }
+            return url
+        }
+        return !urls.isEmpty && urls.count == items.count ? urls : nil
+    }
+
     static var transferRepresentation: some TransferRepresentation {
         ProxyRepresentation(importing: CollectionDrop.collection).visibility(.ownProcess)
-        ProxyRepresentation(importing: CollectionDrop.reference).visibility(.ownProcess)
-        ProxyRepresentation(importing: CollectionDrop.bibliography)
+        ProxyRepresentation(importing: { (url: URL) in await ReferenceDragFiles.shared.drop(for: url) })
     }
 }
 
@@ -90,6 +149,20 @@ struct ReferenceTable: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
+    }
+
+    private func dragProvider(for row: ReferenceRow) -> NSItemProvider? {
+        let trashed = row.reference.trashedAt != nil
+        let ids = trashed && model.tableSelection.contains(row.id) ? Array(model.tableSelection) : [row.id]
+        let drag = ReferenceRowDrag(
+            internalDrag: ReferenceDrag(referenceIDs: ids, isTrashed: trashed, libraryDirectory: model.libraryDirectory),
+            metadata: row.reference.metadata
+        )
+        do { return try drag.itemProvider() }
+        catch {
+            model.report(error)
+            return nil
+        }
     }
 
     private var table: some View {
@@ -132,19 +205,18 @@ struct ReferenceTable: View {
             ForEach(rows) { row in
                 if row.reference.trashedAt == nil {
                     TableRow(row)
-                        .draggable(ReferenceDrag(referenceIDs: [row.id], libraryDirectory: model.libraryDirectory))
-                        .dropDestination(for: URL.self) { urls in
+                        .itemProvider { dragProvider(for: row) }
+                        .dropDestination(for: CollectionDrop.self) { items in
+                            guard let urls = CollectionDrop.fileURLs(in: items) else { return }
                             _ = model.dropOnReferenceRow(urls, reference: row.reference)
                         }
                 } else {
                     TableRow(row)
-                        .draggable(ReferenceDrag(
-                            referenceIDs: model.tableSelection.contains(row.id) ? Array(model.tableSelection) : [row.id],
-                            isTrashed: true, libraryDirectory: model.libraryDirectory
-                        ))
+                        .itemProvider { dragProvider(for: row) }
                 }
             }
-            .dropDestination(for: URL.self) { _, urls in
+            .dropDestination(for: CollectionDrop.self) { _, items in
+                guard let urls = CollectionDrop.fileURLs(in: items) else { return }
                 _ = model.dropBibliographies(urls, in: model.tableScope)
             }
         }
@@ -359,7 +431,10 @@ struct FileDropHighlight: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .dropDestination(for: URL.self) { urls, _ in enabled && accept(urls) }
+            .dropDestination(for: CollectionDrop.self) { items, _ in
+                guard enabled, let urls = CollectionDrop.fileURLs(in: items) else { return false }
+                return accept(urls)
+            }
             isTargeted: { targeted = $0 }
             .overlay {
                 if enabled, targeted {

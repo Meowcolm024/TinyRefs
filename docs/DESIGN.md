@@ -143,6 +143,8 @@ Use **Move to Trash** on an active reference to send it to the library Trash. In
 | BibTeX or BibLaTeX `.bib` files from Finder | **Library**, **Unfiled Items**, a collection, or the center reference list for any of those views | Run the shared importer. A drop on a collection adds the imported references to it. A drop on the center reference list uses the current navigator selection. |
 | One TinyRefs Apple Archive or extracted export folder from Finder | **Library**, **Unfiled Items**, a collection, or anywhere in the center reference list for those views | Import the references, attachments, and collections from the manifest. A drop on a collection adds the imported references to it. A drop on the center reference list uses the current navigator selection. |
 | Regular files from Finder | An active reference row in the center list or its attachment area in the inspector | Copy each file into the managed library and attach it to the target reference. The center list treats TinyRefs archives as imports. |
+| Reference rows, including rows in Trash | A Finder folder | Export one UTF-8 BibLaTeX file per row, with a filename based on the citation key. |
+| Reference rows, including rows in Trash | A text field or editor that accepts plain text | Insert the same BibLaTeX entry written to the `.bib` file, including custom fields. |
 | Active reference rows | A collection in the navigator | Add the references to that collection while keeping their existing memberships. |
 | Active reference rows | **Unfiled Items** | Ask for confirmation, then remove all collection memberships. |
 | Active reference rows | **Trash** | Ask for confirmation, then move the references to the library Trash. |
@@ -151,7 +153,7 @@ Use **Move to Trash** on an active reference to send it to the library Trash. In
 
 Highlight valid drop targets during a drag and show import or attachment errors in the window. **File > Import** adds references to the selected collection when applicable. Otherwise, imported references appear in Unfiled Items. **Add Attachment** in the inspector attaches a file to the selected active reference.
 
-TODO — Revisit exporting reference rows as `.bib` files by dragging them to Finder.
+Each dragged row offers a temporary `.bib` file URL and UTF-8 plain text on the drag pasteboard. TinyRefs keeps the reference UUIDs, source library, and Trash state in memory, keyed by the temporary URL. A sidebar drop uses that URL to act on the original references. A file copied to Finder has its own URL, so dropping it back onto a collection follows the normal bibliography import and conflict-review workflow.
 
 ### Attachment order and opening files
 
