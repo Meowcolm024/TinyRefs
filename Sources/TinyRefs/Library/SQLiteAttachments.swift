@@ -63,6 +63,12 @@ extension SQLiteLibrary {
     }
 
     public func moveAttachment(id: UUID, direction: AttachmentMoveDirection) async throws {
+        try await moveAttachment(id: id, offset: direction == .up ? -1 : 1)
+    }
+
+    /// Moves an attachment by a signed offset within its active reference's order.
+    /// Offsets that extend past either end move the attachment to that end.
+    public func moveAttachment(id: UUID, offset: Int) async throws {
         try await database.write { db in
             let row = try Self.requireAttachment(id, in: db)
             try Self.requireActiveReference(row.referenceID, in: db)
@@ -70,9 +76,10 @@ extension SQLiteLibrary {
             guard let index = ordered.firstIndex(where: { $0.id == id }) else {
                 throw LibraryError.attachmentNotFound(id)
             }
-            let destination = index + (direction == .up ? -1 : 1)
-            guard ordered.indices.contains(destination) else { return }
-            ordered.swapAt(index, destination)
+            let boundedOffset = min(max(offset, -index), ordered.count - 1 - index)
+            guard boundedOffset != 0 else { return }
+            let attachment = ordered.remove(at: index)
+            ordered.insert(attachment, at: index + boundedOffset)
             for (position, var attachment) in ordered.enumerated() where attachment.position != position {
                 attachment.position = position
                 try attachment.update(db, columns: [AttachmentRow.CodingKeys.position])

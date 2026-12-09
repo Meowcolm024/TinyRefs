@@ -42,6 +42,20 @@ extension TinyRefsCommand {
         }
     }
 
+    struct Reorder: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Change an attachment’s priority within its reference.")
+
+        @OptionGroup var databaseOptions: DatabaseOptions
+        @OptionGroup var attachment: AttachmentArgument
+        @Option(parsing: .unconditional, help: "Positions to move. Negative moves earlier, positive moves later.")
+        var offset: Int
+
+        func run() async throws {
+            let library = try databaseOptions.openLibrary(requireExisting: true)
+            try await library.moveAttachment(id: attachment.id, offset: offset)
+        }
+    }
+
     struct Open: AsyncParsableCommand {
         static let configuration = CommandConfiguration(abstract: "Open an attachment in its default macOS application.")
 

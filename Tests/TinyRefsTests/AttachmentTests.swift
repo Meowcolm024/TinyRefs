@@ -71,6 +71,39 @@ import Testing
     }
 }
 
+@Test func attachmentOffsetsPreserveOtherAttachmentsAndStopAtTheEnds() async throws {
+    try await withTemporaryLibrary { library, directory in
+        let reference = try await library.createReference(.init(citationKey: "Paper", entryType: "article"))
+        let other = try await library.createReference(.init(citationKey: "Other", entryType: "article"))
+        let source = directory.appendingPathComponent("Notes.txt")
+        try Data("Notes".utf8).write(to: source)
+        let first = try await library.attachFile(at: source, to: reference.id)
+        let second = try await library.attachFile(at: source, to: reference.id)
+        let third = try await library.attachFile(at: source, to: reference.id)
+        let fourth = try await library.attachFile(at: source, to: reference.id)
+        let unrelated = try await library.attachFile(at: source, to: other.id)
+
+        try await library.moveAttachment(id: fourth.id, offset: -2)
+        #expect(try await library.attachments(for: reference.id) == [first, fourth, second, third])
+        try await library.moveAttachment(id: fourth.id, offset: 2)
+        #expect(try await library.attachments(for: reference.id) == [first, second, third, fourth])
+
+        try await library.moveAttachment(id: third.id, offset: .min)
+        #expect(try await library.attachments(for: reference.id) == [third, first, second, fourth])
+        try await library.moveAttachment(id: first.id, offset: .max)
+        try await library.moveAttachment(id: second.id, offset: 0)
+
+        let reopened = try SQLiteLibrary(existingAt: directory)
+        #expect(try await reopened.attachments(for: reference.id) == [third, second, fourth, first])
+        #expect(try await reopened.attachments(for: other.id) == [unrelated])
+
+        try await reopened.moveReferenceToTrash(id: reference.id)
+        await #expect(throws: LibraryError.referenceInTrash(reference.id)) {
+            try await reopened.moveAttachment(id: first.id, offset: -1)
+        }
+    }
+}
+
 @Test func existingAttachmentsMigrateInTheirPreviousFilenameOrder() async throws {
     try await withTemporaryLibrary { library, directory in
         let reference = try await library.createReference(.init(citationKey: "Paper", entryType: "article"))

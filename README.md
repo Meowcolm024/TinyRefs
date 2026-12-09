@@ -84,6 +84,16 @@ tinyrefs export --archive --collection "Reading List" "Reading List.aar"
 tinyrefs import --database "Other Library" "Reading List.aar"
 ```
 
+### Reorder an attachment
+
+Use the attachment UUID from `attach` or `show` to move it within its reference.
+Negative offsets move it earlier, positive offsets move it later, and zero
+leaves it in place. An offset past either end moves it to that end.
+
+```sh
+tinyrefs reorder "$ATTACHMENT_UUID" --offset -2
+```
+
 ### Back up a library
 
 `backup` copies the SQLite database and available attachments into a standalone
