@@ -424,6 +424,28 @@ import Testing
     }
 }
 
+@Test func removingAllMembershipsRollsBackWhenAReferenceIsUnavailable() async throws {
+    try await withTemporaryLibrary { library, _ in
+        let active = try await library.createReference(.init(citationKey: "Active", entryType: "book"))
+        let trashed = try await library.createReference(.init(citationKey: "Trashed", entryType: "book"))
+        let collection = try await library.createCollection(named: "Reading")
+        try await library.addReferences([active.id, trashed.id], to: collection.id)
+        try await library.moveReferenceToTrash(id: trashed.id)
+
+        await #expect(throws: LibraryError.referenceInTrash(trashed.id)) {
+            try await library.removeReferencesFromAllCollections([active.id, trashed.id])
+        }
+        let missing = UUID()
+        await #expect(throws: LibraryError.referenceNotFound(missing)) {
+            try await library.removeReferencesFromAllCollections([active.id, missing])
+        }
+        #expect(try await library.references(in: .collection(collection.id)) == [active])
+        #expect(try await library.memberships(for: trashed.id) == [
+            CollectionMembership(collectionID: collection.id, referenceID: trashed.id),
+        ])
+    }
+}
+
 @Test func nestedCollectionsPreserveCaseSensitiveNamesAndRejectCycles() async throws {
     try await withTemporaryLibrary { library, _ in
         let root = try await library.createCollection(named: "Gödel")

@@ -79,6 +79,17 @@ extension SQLiteLibrary {
         try await setMemberships(for: referenceIDs, in: collectionID, isMember: false)
     }
 
+    public func removeReferencesFromAllCollections(_ referenceIDs: [UUID]) async throws {
+        guard !referenceIDs.isEmpty else { return }
+        try await database.write { db in
+            for id in referenceIDs {
+                let reference = try Self.requireReference(id, in: db)
+                guard reference.trashedAt == nil else { throw LibraryError.referenceInTrash(id) }
+                try MembershipRow.filter(MembershipRow.CodingKeys.referenceID == id.databaseKey).deleteAll(db)
+            }
+        }
+    }
+
     private func setMemberships(for referenceIDs: [UUID], in collectionID: UUID, isMember: Bool) async throws {
         guard !referenceIDs.isEmpty else { return }
         try await database.write { db in

@@ -28,7 +28,8 @@ enum LibraryEditor: Identifiable {
 enum LibraryConfirmation {
     case deleteCollection(LibraryCollection)
     case removeReferences([BibliographicReference], from: LibraryCollection)
-    case trashReferences([BibliographicReference])
+    case unfileReferences(ids: [UUID], subject: String)
+    case trashReferences(ids: [UUID], subject: String)
     case detach(AttachmentRecord)
     case purge(BibliographicReference)
     case openLink(URL)
@@ -42,6 +43,7 @@ enum LibraryConfirmation {
         switch self {
         case .deleteCollection: "Delete Collection?"
         case .removeReferences: "Remove from Collection?"
+        case .unfileReferences: "Remove from All Collections?"
         case .trashReferences: "Move to Trash?"
         case .detach: "Remove Attachment?"
         case .purge: "Move to macOS Trash?"
@@ -52,6 +54,7 @@ enum LibraryConfirmation {
         switch self {
         case .deleteCollection: "Delete Collection"
         case .removeReferences: "Remove from Collection"
+        case .unfileReferences: "Remove from All Collections"
         case .trashReferences: "Move to Trash"
         case .detach: "Remove Attachment"
         case .purge: "Move to macOS Trash"
@@ -63,9 +66,11 @@ enum LibraryConfirmation {
         case .deleteCollection(let collection):
             "“\(collection.name)” and its memberships will be removed. Its child collections will move to the top level."
         case .removeReferences(let references, let collection):
-            "\(Self.subject(of: references)) will be removed from “\(collection.name)” and will stay in your library."
-        case .trashReferences(let references):
-            "\(Self.subject(of: references)) will move to the library Trash. You can restore the selection from Trash."
+            "\(Self.subject(count: references.count, citationKey: references.first?.metadata.citationKey)) will be removed from “\(collection.name)” and will stay in your library."
+        case .unfileReferences(_, let subject):
+            "\(subject) will be removed from all collections and will appear in Unfiled Items."
+        case .trashReferences(_, let subject):
+            "\(subject) will move to the library Trash. You can restore the selection from Trash."
         case .detach(let attachment):
             "The managed copy of “\(attachment.originalFilename)” will be removed."
         case .purge(let reference):
@@ -75,11 +80,17 @@ enum LibraryConfirmation {
         }
     }
 
-    private static func subject(of references: [BibliographicReference]) -> String {
-        if references.count == 1, let reference = references.first {
-            return "“\(reference.metadata.citationKey)”"
+    static func trashReferences(_ references: [BibliographicReference]) -> Self {
+        .trashReferences(ids: references.map(\.id),
+                         subject: subject(count: references.count, citationKey: references.first?.metadata.citationKey))
+    }
+
+    static func subject(count: Int, citationKey: String?) -> String {
+        if count == 1 {
+            if let citationKey { return "“\(citationKey)”" }
+            return "The reference"
         }
-        return "\(references.count) references"
+        return "\(count) references"
     }
 }
 
@@ -299,8 +310,12 @@ extension LibraryWindowModel {
                 try await store.removeReferences(ids, from: collection.id)
                 if tableScope == .collection(collection.id) { tableSelection.subtract(ids) }
             }
-        case .trashReferences(let references):
-            let ids = references.map(\.id)
+        case .unfileReferences(let ids, _):
+            run { [self] store in
+                try await store.removeReferencesFromAllCollections(ids)
+                if tableScope.collectionID != nil { tableSelection.subtract(ids) }
+            }
+        case .trashReferences(let ids, _):
             run { [self] store in
                 try await store.moveReferencesToTrash(ids: ids)
                 tableSelection.subtract(ids)
@@ -344,9 +359,11 @@ extension LibraryWindowModel {
         return true
     }
 
-    func dropInCollections(_ items: [CollectionDrop], collectionID: UUID?) -> Bool {
+    func dropInSidebar(_ items: [CollectionDrop], in scope: ReferenceScope) -> Bool {
         guard !working, !items.isEmpty else { return false }
+        let collectionID = scope.collectionID
         if items.count == 1, case .collection(let item) = items[0] {
+            guard scope == .library || collectionID != nil else { return false }
             return dropCollection(item, into: collectionID)
         }
 
@@ -359,6 +376,14 @@ extension LibraryWindowModel {
                 return false
             }
             let referenceIDs = Array(Set(referenceDrags.flatMap(\.referenceIDs)))
+            if scope == .unfiled || scope == .trash {
+                guard !first.isTrashed, store != nil else { return false }
+                let key = referenceIDs.count == 1 ? tableRows.first(where: { $0.id == referenceIDs[0] })?.key : nil
+                let subject = LibraryConfirmation.subject(count: referenceIDs.count, citationKey: key)
+                return requestConfirmation(scope == .unfiled
+                    ? .unfileReferences(ids: referenceIDs, subject: subject)
+                    : .trashReferences(ids: referenceIDs, subject: subject))
+            }
             if first.isTrashed {
                 run { [self] store in
                     try await store.restoreReferences(ids: referenceIDs, into: collectionID)
@@ -375,7 +400,6 @@ extension LibraryWindowModel {
             if case .bibliography(let url) = item { return url }
             return nil
         }
-        let scope = collectionID.map(ReferenceScope.collection) ?? .library
         return urls.count == items.count && dropBibliographies(urls, in: scope)
     }
 

@@ -33,56 +33,23 @@ struct ReferenceRow: Identifiable {
 }
 
 struct ReferenceDrag: Codable, Sendable, Transferable {
-    static let contentType = UTType(exportedAs: "io.github.meowcolm024.tinyrefs.reference-drag", conformingTo: .data)
-
     let referenceIDs: [UUID]
     var isTrashed = false
     var libraryDirectory: URL?
 
     static var transferRepresentation: some TransferRepresentation {
-        CodableRepresentation(contentType: contentType).visibility(.ownProcess)
-    }
-}
-
-struct ReferenceDragItem: Transferable {
-    static let bibliographyContentType = UTType(importedAs: "org.tug.tex.bibtex", conformingTo: .plainText)
-
-    let references: [BibliographicReference]
-    let libraryDirectory: URL?
-
-    private var internalDrag: ReferenceDrag {
-        ReferenceDrag(referenceIDs: references.map(\.id), isTrashed: references.first?.trashedAt != nil,
-                      libraryDirectory: libraryDirectory)
-    }
-
-    private var bibliographyName: String {
-        guard references.count == 1, let key = references.first?.metadata.citationKey else { return "References" }
-        let separators = CharacterSet(charactersIn: "/:").union(.controlCharacters)
-        var name = key.components(separatedBy: separators).joined(separator: "-")
-        while name.lowercased().hasSuffix(".bib") { name.removeLast(4) }
-        name = String(name.drop(while: { $0 == "." }))
-        return name.isEmpty ? "Reference" : name
-    }
-
-    static var transferRepresentation: some TransferRepresentation {
-        DataRepresentation(exportedContentType: bibliographyContentType) { item in
-            try Data(BibLaTeX.serialize(item.references.map(\.metadata)).utf8)
-        }
-        // Finder appends the extension registered for the bibliography type.
-        .suggestedFileName { $0.bibliographyName }
-        ProxyRepresentation(exporting: \.internalDrag).visibility(.ownProcess)
+        CodableRepresentation(contentType: .json).visibility(.ownProcess)
     }
 }
 
 struct CollectionDrag: Codable, Sendable, Transferable {
+    static let contentType = UTType(exportedAs: "io.github.meowcolm024.tinyrefs.collection-drag", conformingTo: .data)
+
     let collectionID: UUID
     var libraryDirectory: URL?
 
     static var transferRepresentation: some TransferRepresentation {
-        CodableRepresentation(contentType: UTType(
-            exportedAs: "io.github.meowcolm024.tinyrefs.collection-drag", conformingTo: .data
-        ))
-        .visibility(.ownProcess)
+        CodableRepresentation(contentType: contentType).visibility(.ownProcess)
     }
 }
 
@@ -165,15 +132,15 @@ struct ReferenceTable: View {
             ForEach(rows) { row in
                 if row.reference.trashedAt == nil {
                     TableRow(row)
-                        .draggable(ReferenceDragItem(references: [row.reference], libraryDirectory: model.libraryDirectory))
+                        .draggable(ReferenceDrag(referenceIDs: [row.id], libraryDirectory: model.libraryDirectory))
                         .dropDestination(for: URL.self) { urls in
                             _ = model.dropOnReferenceRow(urls, reference: row.reference)
                         }
                 } else {
                     TableRow(row)
-                        .draggable(ReferenceDragItem(
-                            references: model.tableSelection.contains(row.id) ? model.selectedReferences : [row.reference],
-                            libraryDirectory: model.libraryDirectory
+                        .draggable(ReferenceDrag(
+                            referenceIDs: model.tableSelection.contains(row.id) ? Array(model.tableSelection) : [row.id],
+                            isTrashed: true, libraryDirectory: model.libraryDirectory
                         ))
                 }
             }
@@ -370,24 +337,18 @@ private struct ScopeBranch: View {
                 }
             }
 
-        if scope == .library || scope.collectionID != nil {
-            Group {
-                if let id = scope.collectionID {
-                    row.draggable(CollectionDrag(collectionID: id, libraryDirectory: model.libraryDirectory))
-                } else {
-                    row
-                }
+        Group {
+            if let id = scope.collectionID {
+                row.draggable(CollectionDrag(collectionID: id, libraryDirectory: model.libraryDirectory))
+            } else {
+                row
             }
-            .dropDestination(for: CollectionDrop.self) { items, _ in
-                model.dropInCollections(items, collectionID: scope.collectionID)
-            } isTargeted: { receivingDrop = $0 }
-            .background(receivingDrop && !model.working ? Color.accentColor.opacity(0.18) : .clear,
-                        in: RoundedRectangle(cornerRadius: 5))
-        } else {
-            row.modifier(FileDropHighlight(enabled: scope.allowsImport && !model.working) {
-                model.dropBibliographies($0, in: scope)
-            })
         }
+        .dropDestination(for: CollectionDrop.self) { items, _ in
+            model.dropInSidebar(items, in: scope)
+        } isTargeted: { receivingDrop = $0 }
+        .background(receivingDrop && !model.working ? Color.accentColor.opacity(0.18) : .clear,
+                    in: RoundedRectangle(cornerRadius: 5))
     }
 }
 

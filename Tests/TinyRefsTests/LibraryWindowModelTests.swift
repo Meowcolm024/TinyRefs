@@ -438,7 +438,9 @@ func creatingFromBibTeXRequiresExactlyOneEntry(source: String) async throws {
         #expect(!model.dropCollection(drag, into: UUID()))
         #expect(!model.dropCollection(foreignDrag, into: target.id))
 
-        try #require(model.dropInCollections([.collection(drag)], collectionID: target.id))
+        let data = try await drag.exported(as: CollectionDrag.contentType)
+        let drop = try await CollectionDrop(importing: data, contentType: CollectionDrag.contentType)
+        try #require(model.dropInSidebar([drop], in: .collection(target.id)))
         try await waitForRevision(1, in: model)
         await model.loadCollections()
         #expect(model.expandedCollections.contains(target.id))
@@ -464,13 +466,13 @@ func creatingFromBibTeXRequiresExactlyOneEntry(source: String) async throws {
         let foreignItem = CollectionDrop.reference(ReferenceDrag(referenceIDs: [second.id], libraryDirectory: directory))
         let model = LibraryWindowModel(store: library)
 
-        #expect(!model.dropInCollections([], collectionID: destination.id))
-        #expect(!model.dropInCollections([firstItem], collectionID: nil))
-        #expect(!model.dropInCollections([firstItem, foreignItem], collectionID: destination.id))
+        #expect(!model.dropInSidebar([], in: .collection(destination.id)))
+        #expect(!model.dropInSidebar([firstItem], in: .library))
+        #expect(!model.dropInSidebar([firstItem, foreignItem], in: .collection(destination.id)))
         let bibliography = directory.appendingPathComponent("References.bib")
-        #expect(!model.dropInCollections([firstItem, .bibliography(bibliography)], collectionID: destination.id))
+        #expect(!model.dropInSidebar([firstItem, .bibliography(bibliography)], in: .collection(destination.id)))
 
-        try #require(model.dropInCollections([firstItem, secondItem], collectionID: destination.id))
+        try #require(model.dropInSidebar([firstItem, secondItem], in: .collection(destination.id)))
         try await waitForRevision(1, in: model)
         #expect(try await library.references(in: .collection(destination.id)) == [first, second])
 
@@ -484,29 +486,77 @@ func creatingFromBibTeXRequiresExactlyOneEntry(source: String) async throws {
     }
 }
 
-@Test func referenceDragExportsBibTeXAndKeepsTheInternalDropPayload() async throws {
+@Test(arguments: [false, true])
+func referenceDragCarriesTheInternalPayloadForCollectionDrops(isTrashed: Bool) async throws {
+    try await withTemporaryLibrary { @MainActor library, _ in
+        let created = try await library.createReference(.init(citationKey: "Example", entryType: "article"))
+        if isTrashed { try await library.moveReferenceToTrash(id: created.id) }
+        let collection = try await library.createCollection(named: "Reading")
+        let model = LibraryWindowModel()
+        await model.openLibrary(at: library.databaseURL)
+        if isTrashed { model.selectScope(.trash) }
+        let libraryDirectory = try #require(model.libraryDirectory)
+        let drag = ReferenceDrag(referenceIDs: [created.id], isTrashed: isTrashed, libraryDirectory: libraryDirectory)
+        let data = try await drag.exported(as: .json)
+        let drop = try await CollectionDrop(importing: data, contentType: .json)
+        let revision = model.revision
+        try #require(model.dropInSidebar([drop], in: .collection(collection.id)))
+        try await waitForRevision(revision + 1, in: model)
+        #expect(try await library.references(in: .collection(collection.id)) == [created])
+    }
+}
+
+@Test(arguments: [ReferenceScope.unfiled, .trash])
+func droppingActiveReferencesOnUnfiledOrTrashWaitsForConfirmation(destination: ReferenceScope) async throws {
     try await withTemporaryLibrary { @MainActor library, directory in
-        let metadata = ReferenceMetadata(citationKey: "Example.bib", entryType: "article", fields: [
-            "title": "{Example}", "custom": "{{Keep} this}",
-        ])
-        let reference = try await library.createReference(metadata)
-        try await library.moveReferenceToTrash(id: reference.id)
-        let trashed = try #require(try await library.reference(id: reference.id))
-        let item = ReferenceDragItem(references: [trashed], libraryDirectory: directory)
+        let first = try await library.createReference(.init(citationKey: "First", entryType: "book"))
+        let second = try await library.createReference(.init(citationKey: "Second", entryType: "book"))
+        let other = try await library.createReference(.init(citationKey: "Other", entryType: "book"))
+        let ids = [first.id, second.id]
+        let source = try await library.createCollection(named: "Source")
+        let another = try await library.createCollection(named: "Another")
+        try await library.addReferences(ids + [other.id], to: source.id)
+        try await library.addReferences(ids, to: another.id)
+        let file = directory.appendingPathComponent("Notes.txt")
+        let contents = Data("Keep this attachment".utf8)
+        try contents.write(to: file)
+        let attachment = try await library.attachFile(at: file, to: first.id)
+        let managed = try await library.attachmentFile(for: first.id, attachmentID: attachment.id)
 
-        let file = try await item.export(to: directory, contentType: nil)
-        #expect(item.suggestedFilename == "Example")
-        #expect(file.deletingPathExtension().lastPathComponent == "Example")
-        #expect(try BibLaTeX.references(from: Data(contentsOf: file)) == [metadata])
+        let model = LibraryWindowModel(store: library)
+        model.selectScope(.collection(source.id))
+        model.tableSelection = [first.id, second.id, other.id]
+        let drag = CollectionDrop.reference(ReferenceDrag(referenceIDs: ids))
+        let trashDrag = CollectionDrop.reference(ReferenceDrag(referenceIDs: ids, isTrashed: true))
+        let foreignDrag = CollectionDrop.reference(ReferenceDrag(referenceIDs: ids, libraryDirectory: directory))
+        #expect(!model.dropInSidebar([trashDrag], in: destination))
+        #expect(!model.dropInSidebar([foreignDrag], in: destination))
+        #expect(!model.dropInSidebar([.collection(CollectionDrag(collectionID: source.id))], in: destination))
 
-        let data = try await item.exported(as: ReferenceDrag.contentType)
-        guard case .reference(let drag) = try await CollectionDrop(importing: data, contentType: ReferenceDrag.contentType) else {
-            Issue.record("Expected a reference drag payload.")
-            return
+        try #require(model.dropInSidebar([drag], in: destination))
+        let expectedTitle = destination == .trash ? "Move to Trash?" : "Remove from All Collections?"
+        #expect(model.confirmation?.title == expectedTitle)
+        #expect(model.confirmation?.detail.contains("2 references") == true)
+        #expect(!model.dropInSidebar([drag], in: destination))
+        #expect(try await library.references(in: destination).isEmpty)
+        model.confirmation = nil
+        #expect(try await library.references(in: .collection(source.id)) == [first, other, second])
+        #expect(try await library.references(in: .collection(another.id)) == [first, second])
+        #expect(model.revision == 0)
+
+        try #require(model.dropInSidebar([drag], in: destination))
+        model.confirm(try #require(model.confirmation))
+        model.confirmation = nil
+        try await waitForRevision(1, in: model)
+        #expect(try await library.references(in: destination).map(\.id) == ids)
+        #expect(try await library.references(in: .collection(source.id)) == [other])
+        #expect(model.tableSelection == [other.id])
+        #expect(try await library.attachments(for: first.id) == [attachment])
+        #expect(try Data(contentsOf: managed) == contents)
+        let expectedCollections: Set<UUID> = destination == .trash ? [source.id, another.id] : []
+        for id in ids {
+            #expect(Set(try await library.memberships(for: id).map(\.collectionID)) == expectedCollections)
         }
-        #expect(drag.referenceIDs == [reference.id])
-        #expect(drag.isTrashed)
-        #expect(drag.libraryDirectory == directory)
     }
 }
 
@@ -528,9 +578,9 @@ func creatingFromBibTeXRequiresExactlyOneEntry(source: String) async throws {
         let foreignItem = CollectionDrop.reference(ReferenceDrag(
             referenceIDs: [second.id], isTrashed: true, libraryDirectory: directory
         ))
-        #expect(!model.dropInCollections([firstItem, foreignItem], collectionID: destination.id))
+        #expect(!model.dropInSidebar([firstItem, foreignItem], in: .collection(destination.id)))
 
-        try #require(model.dropInCollections([firstItem], collectionID: nil))
+        try #require(model.dropInSidebar([firstItem], in: .library))
         try await waitForRevision(1, in: model)
         #expect(model.tableSelection == [second.id])
         #expect(try await library.references(in: .collection(original.id)) == [first])
@@ -538,7 +588,7 @@ func creatingFromBibTeXRequiresExactlyOneEntry(source: String) async throws {
 
         try await library.moveReferenceToTrash(id: first.id)
         let batch = CollectionDrop.reference(ReferenceDrag(referenceIDs: ids, isTrashed: true))
-        try #require(model.dropInCollections([batch, secondItem], collectionID: destination.id))
+        try #require(model.dropInSidebar([batch, secondItem], in: .collection(destination.id)))
         try await waitForRevision(2, in: model)
         #expect(model.tableSelection.isEmpty)
         #expect(try await library.references(in: .trash).isEmpty)
@@ -552,9 +602,9 @@ func creatingFromBibTeXRequiresExactlyOneEntry(source: String) async throws {
         let collection = try await library.createCollection(named: "Reading")
         let model = LibraryWindowModel(store: library)
         let fixture = try #require(Bundle.module.url(
-            forResource: "Subtyping", withExtension: "bib", subdirectory: "Fixtures"
+            forResource: "Scala", withExtension: "bib", subdirectory: "Fixtures"
         ))
-        let source = directory.appendingPathComponent("Subtyping.BIB")
+        let source = directory.appendingPathComponent("Scala.BIB")
         try FileManager.default.copyItem(at: fixture, to: source)
         let wrongExtension = directory.appendingPathComponent("Notes.txt")
         let remote = try #require(URL(string: "https://example.org/References.bib"))
@@ -563,7 +613,7 @@ func creatingFromBibTeXRequiresExactlyOneEntry(source: String) async throws {
         #expect(!model.dropBibliographies([source, wrongExtension], in: .library))
         #expect(!model.dropBibliographies([remote], in: .library))
 
-        try #require(model.dropInCollections([.bibliography(source)], collectionID: collection.id))
+        try #require(model.dropInSidebar([.bibliography(source)], in: .collection(collection.id)))
         try await waitForRevision(1, in: model)
         #expect(model.notice == nil)
         model.selectScope(.collection(collection.id))
@@ -1202,7 +1252,7 @@ private func draggingAnArchiveImportsItsReferences(dropTarget: ArchiveDropTarget
         switch dropTarget {
         case .referenceList: accepted = model.dropBibliographies([archive], in: model.tableScope)
         case .referenceRow: accepted = model.dropOnReferenceRow([archive], reference: existing)
-        case .collection: accepted = model.dropInCollections([.bibliography(archive)], collectionID: collection.id)
+        case .collection: accepted = model.dropInSidebar([.bibliography(archive)], in: .collection(collection.id))
         }
         try #require(accepted)
         try await waitForRevision(1, in: model)

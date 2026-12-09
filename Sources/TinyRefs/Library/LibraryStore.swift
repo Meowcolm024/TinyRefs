@@ -75,4 +75,6 @@ public protocol CollectionStore: Sendable {
     func addReferences(_ referenceIDs: [UUID], to collectionID: UUID) async throws
     /// Removes active references from one collection in a transaction.
     func removeReferences(_ referenceIDs: [UUID], from collectionID: UUID) async throws
+    /// Removes all collection memberships for the active references in one transaction.
+    func removeReferencesFromAllCollections(_ referenceIDs: [UUID]) async throws
 }

@@ -24,16 +24,6 @@
 	<array>
 		<dict>
 			<key>UTTypeIdentifier</key>
-			<string>io.github.meowcolm024.tinyrefs.reference-drag</string>
-			<key>UTTypeDescription</key>
-			<string>TinyRefs Reference</string>
-			<key>UTTypeConformsTo</key>
-			<array>
-				<string>public.data</string>
-			</array>
-		</dict>
-		<dict>
-			<key>UTTypeIdentifier</key>
 			<string>io.github.meowcolm024.tinyrefs.collection-drag</string>
 			<key>UTTypeDescription</key>
 			<string>TinyRefs Collection</string>
